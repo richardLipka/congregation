@@ -20,7 +20,8 @@ Design docs:
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0 Foundation                 | Done: Vite + TypeScript + Vitest + Playwright + ESLint/Prettier, pure deterministic `src/sim` (lint-enforced boundary), CI                                                                                                                                      |
 | 1 Orbital system and nav map | First playable: seeded generator (nested orbital lanes, 4 habitat types, exotic lanes, 1-light-hour envelope), exact Kepler ephemeris, 3D map with floating origin, time warp up to 1 yr/s, search, filters, follow, info panel, distance and light-delay ruler |
-| 2 Ship flight dynamics       | Next                                                                                                                                                                                                                                                            |
+| 2 Ship flight dynamics       | Done: ion drive + solar sail physics, flight plan editor (timed ion/sail segments), predicted trajectory, closest approach to a target, docking paid in propellant, ship status (propellant, Δv, accelerations, signal delay)                                   |
+| 3 Navigation computer        | Next: porkchop plots (Lambert), low-thrust estimates, auto-plan and guidance                                                                                                                                                                                    |
 
 ## Run
 
@@ -36,7 +37,13 @@ npm run physics:numbers   # prints the habitat / black hole / propulsion tables 
 
 Drag to rotate · right-drag to pan · wheel to zoom · click to select · double-click or **F** to follow ·
 **Shift+click** to measure distance and light delay · **Space** to pause · **,** **.** to change warp ·
-**O** for orbit lines · **Home** for the overview · **Esc** to clear the selection.
+**O** for orbit lines · **Home** for the overview · **Esc** to clear the selection · **T** to set the selected
+habitat as navigation target · **G** to follow your ship.
+
+Flying: your ship starts docked. Add ion burns and sail segments in the flight plan panel; the ship departs
+when the first segment starts. The trajectory is coloured by mode (grey coast, gold sail, cyan ion) and
+shows the closest approach to your target. Within 100,000 km of a habitat you can dock, paying the
+velocity difference in propellant.
 
 ## Layout
 

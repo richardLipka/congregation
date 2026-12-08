@@ -7,6 +7,7 @@ import { TYPE_COLOR } from "../render/colors";
 import { useTicker } from "./App";
 import { fmtAU, fmtG, fmtKm, fmtLight, fmtSci } from "./format";
 import type { UiState } from "./store";
+import { bump } from "./shipActions";
 
 const LANE_LABEL = {
   disc: "Main disc",
@@ -53,8 +54,20 @@ export function HabitatPanel({
         <button className={ui.follow ? "active" : ""} onClick={() => onFocus(h.id)}>
           ⌖ Follow
         </button>
-        <button onClick={() => store.set({ selected: null, follow: false })}>✕ Close</button>
+        <button
+          className={game.ship.target === h.id ? "active" : ""}
+          onClick={() => {
+            game.ship.setTarget(game.ship.target === h.id ? null : h.id);
+            bump(game);
+          }}
+          title="Set as navigation target (T)"
+          data-testid="set-target"
+        >
+          ◎ {game.ship.target === h.id ? "Target" : "Set as target"}
+        </button>
+        <button onClick={() => store.set({ selected: null, follow: false })}>✕</button>
       </div>
+      <DockRow game={game} id={h.id} />
 
       <section>
         <h3>Orbit</h3>
@@ -151,6 +164,30 @@ export function HabitatPanel({
           </ul>
         </section>
       )}
+    </div>
+  );
+}
+
+function DockRow({ game, id }: { game: Game; id: number }) {
+  const { ship } = game;
+  if (ship.dockedAt === id) return <p className="hint">Your ship is docked here.</p>;
+  const check = ship.checkDock(id);
+  return (
+    <div className="dock-row">
+      <span>
+        Ship distance {fmtKm(check.distance)} · signal {fmtLight(check.distance)}
+      </span>
+      <button
+        disabled={!check.ok}
+        title={check.ok ? "Match velocity and dock" : (check.reason ?? "")}
+        onClick={() => {
+          ship.dock(id);
+          bump(game);
+        }}
+        data-testid="dock"
+      >
+        ⚓ Dock{check.ok ? ` (${(check.propellant / 1000).toFixed(1)} t)` : ""}
+      </button>
     </div>
   );
 }

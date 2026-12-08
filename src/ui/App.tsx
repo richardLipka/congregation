@@ -4,6 +4,8 @@ import type { Game } from "../game";
 import { TopBar } from "./TopBar";
 import { SidePanel } from "./SidePanel";
 import { HabitatPanel } from "./HabitatPanel";
+import { FlightPlanPanel } from "./FlightPlanPanel";
+import { bump } from "./shipActions";
 import { WARP_LEVELS } from "./store";
 
 export function App({ game }: { game: Game }) {
@@ -12,7 +14,7 @@ export function App({ game }: { game: Game }) {
   const ui = useSyncExternalStore(game.store.subscribe, game.store.get);
 
   useEffect(() => {
-    const m = new NavMap(host.current!, game.world, game.eph, game.store, game.clock);
+    const m = new NavMap(host.current!, game.world, game.eph, game.store, game.clock, game.ship);
     m.start();
     setMap(m);
     (window as unknown as { __congregationMap: NavMap }).__congregationMap = m; // debug / perf hook
@@ -32,6 +34,11 @@ export function App({ game }: { game: Game }) {
         game.store.set({ warpIndex: Math.max(s.warpIndex - 1, 0) });
       } else if (e.key === "f" && s.selected !== null) {
         map?.focusOn(s.selected);
+      } else if (e.key === "g") {
+        map?.focusShip();
+      } else if (e.key === "t" && s.selected !== null) {
+        game.ship.setTarget(game.ship.target === s.selected ? null : s.selected);
+        bump(game);
       } else if (e.key === "Escape") {
         game.store.set({ selected: null, rulerTarget: null, follow: false });
       } else if (e.key === "Home") {
@@ -48,8 +55,14 @@ export function App({ game }: { game: Game }) {
     <div className="app">
       <div className="map-host" ref={host} data-testid="navmap" />
       <TopBar game={game} ui={ui} onOverview={() => map?.overview()} />
-      <SidePanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />
+      <SidePanel
+        game={game}
+        ui={ui}
+        onFocus={(id) => map?.focusOn(id)}
+        onFollowShip={() => map?.focusShip()}
+      />
       {ui.selected !== null && <HabitatPanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />}
+      <FlightPlanPanel game={game} ui={ui} />
       <div className="help">
         Drag: rotate · Right-drag: pan · Wheel: zoom · Click: select · Double-click / F: follow · Shift+click:
         measure distance · Space: pause · , . : warp · O: orbits · Home: overview · Esc: clear

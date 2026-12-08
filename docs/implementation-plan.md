@@ -78,6 +78,10 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 * **Exit:** an explorable living system you can scrub through time.
 
 ### Phase 2: Ship flight dynamics
+
+> **Status (implemented):** ship spec (starter sunjammer: 400 t dry, 200 t propellant, 2 kN / 3,500 s ion drive at 49 MW, 120 km² sail with a꜀ ≈ 1.5 mm/s²), ion and ideal-sail forces (sail force scaled by an efficiency factor; full optical model later), Dormand–Prince 5(4) for powered arcs, exact universal-variable Kepler for coasts, arcs split at plan boundaries and at propellant depletion, flight plans of overlapping ion and sail segments (direction presets plus RTN angles; sail cone/clock angles with presets), predicted trajectory coloured by thrust mode, closest approach to a target, and docking within 100,000 km by paying the velocity match in propellant.
+> Deviations: prediction runs on the main thread (a few ms; moves to a worker with the Phase 3 planner); habitat gravity is left out at nav-map scale (≤10⁻⁸ m/s² beyond 1,000 km) and comes with the local/rendezvous frame in Phase 3/5; refuelling is free until the economy exists.
+
 * Ship state, mass model, ion engine (thrust, I_sp, power, propellant), ideal sail (then optical), attitude as a commanded direction (no rotational dynamics yet).
 * Integrator with adaptive step and events; switch to exact Kepler while coasting.
 * **Trajectory prediction line** (future path with planned burns/sail schedule), recomputed in the worker.

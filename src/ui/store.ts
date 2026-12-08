@@ -12,6 +12,10 @@ export interface UiState {
   rulerTarget: number | null;
   hovered: number | null;
   follow: boolean;
+  /** Camera follows the player's ship. */
+  followShip: boolean;
+  /** Bumped when the ship's plan/target/dock state changes so React re-renders. */
+  shipVersion: number;
   visibleTypes: Record<HabitatType, boolean>;
   showOrbits: boolean;
   fps: number;
@@ -42,6 +46,8 @@ export function createUiStore(): Store<UiState> {
     rulerTarget: null,
     hovered: null,
     follow: false,
+    followShip: false,
+    shipVersion: 0,
     visibleTypes: Object.fromEntries(HABITAT_TYPES.map((t) => [t, true])) as Record<HabitatType, boolean>,
     showOrbits: true,
     fps: 0,

@@ -5,6 +5,8 @@ import { HABITAT_TYPES } from "../sim/habitat";
 import type { World } from "../sim/generator";
 import { WARP_LEVELS, type Clock, type Store, type UiState } from "../ui/store";
 import { LANE_COLOR, TYPE_COLOR } from "./colors";
+import { ShipLayer } from "./ShipLayer";
+import type { ShipController } from "../sim/ship/controller";
 
 const ORBIT_SEGMENTS = 128;
 const FOCUS_SEGMENTS = 720;
@@ -64,6 +66,8 @@ export class NavMap {
   private fpsAccum = { frames: 0, time: 0 };
   private drag: { button: number; x: number; y: number; moved: boolean } | null = null;
   private readonly disposers: (() => void)[] = [];
+  private readonly shipLayer: ShipLayer | null;
+  private frameCount = 0;
 
   constructor(
     private readonly container: HTMLElement,
@@ -71,6 +75,7 @@ export class NavMap {
     private readonly eph: Ephemeris,
     private readonly store: Store<UiState>,
     private readonly clock: Clock,
+    private readonly ship: ShipController | null = null,
   ) {
     const n = eph.count;
     this.pos64 = new Float64Array(n * 3);
@@ -132,6 +137,8 @@ export class NavMap {
       this.ruler,
       this.rings,
     );
+    this.shipLayer = ship ? new ShipLayer(ship, eph, this.labelLayer) : null;
+    if (this.shipLayer) this.scene.add(this.shipLayer.group);
 
     this.bindInput();
     this.resize();
@@ -152,6 +159,7 @@ export class NavMap {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     this.disposers.forEach((d) => d());
+    this.shipLayer?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labelLayer.remove();
@@ -159,18 +167,29 @@ export class NavMap {
 
   /** Smoothly fly the camera to a habitat and follow it. */
   focusOn(id: number): void {
+    this.startFly();
+    this.store.set({ selected: id, follow: true, followShip: false });
+  }
+
+  /** Smoothly fly the camera to the player's ship and follow it. */
+  focusShip(): void {
+    if (!this.ship) return;
+    this.startFly();
+    this.store.set({ followShip: true, follow: false });
+  }
+
+  private startFly(): void {
     this.fly = {
       from: Float64Array.from(this.target),
       startTime: performance.now(),
       fromDistance: this.distance,
       toDistance: Math.min(this.distance, 3e9),
     };
-    this.store.set({ selected: id, follow: true });
   }
 
   /** Fly back to the whole-system overview. */
   overview(): void {
-    this.store.set({ follow: false });
+    this.store.set({ follow: false, followShip: false });
     this.fly = null;
     this.target.fill(0);
     this.distance = 9 * AU;
@@ -193,6 +212,10 @@ export class NavMap {
     }
 
     this.eph.positionsAt(this.clock.t, this.pos64);
+    if (this.ship) {
+      this.ship.advance(this.clock.t);
+      if (++this.frameCount % 15 === 0) this.ship.refreshApproach();
+    }
     this.updateCameraTarget(ui, now);
     this.updateCamera();
 
@@ -227,6 +250,14 @@ export class NavMap {
 
     this.updateFocusLine(ui);
     this.updateRingsAndRuler(ui);
+    this.shipLayer?.update(
+      this.target,
+      this.clock.t,
+      this.renderer.getPixelRatio(),
+      this.camera,
+      this.container.clientWidth,
+      this.container.clientHeight,
+    );
     this.projectToScreen();
     this.renderer.render(this.scene, this.camera);
     this.updateLabels(ui);
@@ -238,11 +269,14 @@ export class NavMap {
   }
 
   private updateCameraTarget(ui: UiState, now: number): void {
-    if (ui.follow && ui.selected !== null) {
+    let focus: [number, number, number] | null = null;
+    if (ui.followShip && this.ship) focus = [...this.ship.state.r];
+    else if (ui.follow && ui.selected !== null) {
       const k = ui.selected;
-      const hx = this.pos64[k * 3]!;
-      const hy = this.pos64[k * 3 + 1]!;
-      const hz = this.pos64[k * 3 + 2]!;
+      focus = [this.pos64[k * 3]!, this.pos64[k * 3 + 1]!, this.pos64[k * 3 + 2]!];
+    }
+    if (focus) {
+      const [hx, hy, hz] = focus;
       if (this.fly) {
         const u = Math.min((now - this.fly.startTime) / 900, 1);
         const s = u * u * (3 - 2 * u);
@@ -690,7 +724,7 @@ export class NavMap {
 
   /** Pan the target in the ecliptic plane; stops following. */
   private pan(dx: number, dy: number): void {
-    this.store.set({ follow: false });
+    this.store.set({ follow: false, followShip: false });
     this.fly = null;
     const scale =
       (this.distance * Math.tan((this.camera.fov * Math.PI) / 360) * 2) / this.container.clientHeight;

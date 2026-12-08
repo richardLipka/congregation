@@ -14,3 +14,6 @@ export const SUN_RADIUS = 6.957e8;
 
 export const DEG = Math.PI / 180;
 export const TWO_PI = Math.PI * 2;
+
+/** Solar luminosity (W); sail pressure P(r) = L / (4π r² c). */
+export const SUN_LUMINOSITY = 3.828e26;

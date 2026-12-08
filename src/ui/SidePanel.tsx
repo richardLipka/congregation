@@ -5,8 +5,19 @@ import { apoapsis } from "../sim/kepler";
 import { TYPE_COLOR } from "../render/colors";
 import { fmtAU, fmtLight } from "./format";
 import type { UiState } from "./store";
+import { ShipStatus } from "./ShipStatus";
 
-export function SidePanel({ game, ui, onFocus }: { game: Game; ui: UiState; onFocus: (id: number) => void }) {
+export function SidePanel({
+  game,
+  ui,
+  onFocus,
+  onFollowShip,
+}: {
+  game: Game;
+  ui: UiState;
+  onFocus: (id: number) => void;
+  onFollowShip: () => void;
+}) {
   const { world, store } = game;
   const [query, setQuery] = useState("");
 
@@ -30,8 +41,9 @@ export function SidePanel({ game, ui, onFocus }: { game: Game; ui: UiState; onFo
 
   return (
     <div className="sidepanel panel">
-      <section>
-        <h3>System</h3>
+      <ShipStatus game={game} ui={ui} onFollow={onFollowShip} />
+      <details className="system">
+        <summary>System</summary>
         <dl>
           <dt>Habitats</dt>
           <dd>{world.habitats.length.toLocaleString()}</dd>
@@ -48,7 +60,7 @@ export function SidePanel({ game, ui, onFocus }: { game: Game; ui: UiState; onFo
           <dt>Seed</dt>
           <dd>{world.config.seed}</dd>
         </dl>
-      </section>
+      </details>
       <section>
         <h3>Filters</h3>
         {HABITAT_TYPES.map((t) => (
