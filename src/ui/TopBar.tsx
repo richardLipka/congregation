@@ -1,0 +1,40 @@
+import type { Game } from "../game";
+import { formatSimTime } from "../sim/time";
+import { useTicker } from "./App";
+import { WARP_LABELS, type UiState } from "./store";
+
+export function TopBar({ game, ui, onOverview }: { game: Game; ui: UiState; onOverview: () => void }) {
+  useTicker(10);
+  const { store } = game;
+  return (
+    <div className="topbar panel">
+      <div className="brand">CONGREGATION</div>
+      <div className="clock" data-testid="clock">
+        {formatSimTime(game.clock.t)}
+      </div>
+      <button
+        className={ui.paused ? "active" : ""}
+        onClick={() => store.set({ paused: !ui.paused })}
+        title="Pause (Space)"
+        data-testid="pause"
+      >
+        {ui.paused ? "▶ Resume" : "❚❚ Pause"}
+      </button>
+      <div className="warp">
+        {WARP_LABELS.map((label, i) => (
+          <button
+            key={label}
+            className={i === ui.warpIndex ? "active" : ""}
+            onClick={() => store.set({ warpIndex: i, paused: false })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <button onClick={onOverview} title="Whole system (Home)">
+        ◎ Overview
+      </button>
+      <div className="fps">{ui.fps} fps</div>
+    </div>
+  );
+}
