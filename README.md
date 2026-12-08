@@ -4,6 +4,9 @@ A space game set in a swarm of thousands of habitats orbiting an old sun. It tak
 Alastair Reynolds' _Revenger_ (sunjammers, spun worlds, worlds with tiny black holes at their core,
 baubles), with honest Newtonian orbital mechanics.
 
+**Play in the browser: https://richardlipka.github.io/congregation/** (deployed automatically after CI
+passes on `main`; try `?count=20000` or `?seed=7`).
+
 Design docs:
 
 - [World and physics spec](docs/design-spec.md): system scale, habitat physics (black-hole sizing,
