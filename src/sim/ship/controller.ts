@@ -3,11 +3,30 @@ import type { Ephemeris } from "../ephemeris";
 import { planEnd, prunePlan, type FlightPlan } from "./plan";
 import { closestApproach, predict, type Approach, type Prediction } from "./predict";
 import { propagateShip, type ShipState } from "./propagate";
-import { propellantFor, type ShipSpec } from "./spec";
+import { DOCK_RANGE, propellantFor, type ShipSpec } from "./spec";
+import type { PhaseSpan, PropulsionMode } from "../nav/autopilot";
+import type { RouteOption } from "../nav/porkchop";
+import { predictedStateAt } from "./predict";
 
-/** Within this distance of a habitat the ship may dock by matching velocity (paid in propellant). */
-export const DOCK_RANGE = 1e8;
+export { DOCK_RANGE };
 
+/** An engaged autopilot route. */
+export interface AutopilotState {
+  target: number;
+  mode: PropulsionMode;
+  departure: number;
+  arrival: number;
+  phases: PhaseSpan[];
+  expected: { success: boolean; missDistance: number; relativeSpeed: number; propellantUsed: number };
+}
+
+export interface ShipEvent {
+  t: number;
+  text: string;
+  kind: "info" | "arrival" | "warning";
+  /** Habitat the event refers to (the UI shows its name). */
+  habitat?: number;
+}
 export interface DockCheck {
   ok: boolean;
   distance: number;
@@ -30,6 +49,10 @@ export class ShipController {
   /** Extra coasting time predicted after the last plan segment. */
   coastHorizon = 365 * DAY;
   depleted = false;
+  autopilot: AutopilotState | null = null;
+  events: ShipEvent[] = [];
+  /** Total events ever logged (the list itself keeps only the latest 50). */
+  eventCount = 0;
   /** Increments on every change the UI should re-render for. */
   version = 0;
   private nextSegmentId = 1;
@@ -68,26 +91,113 @@ export class ShipController {
       this.version++;
     }
     const before = this.propellant;
+    // The autopilot ends with docking at the end of its plan.
+    const ap = this.autopilot;
+    const apEnd = ap ? planEnd(this.plan) : Infinity;
+    if (ap && t >= apEnd) {
+      this.state = propagateShip(this.spec, this.state, this.plan, Math.max(apEnd, this.state.t));
+      this.finishAutopilot(ap);
+      if (this.dockedAt !== null) {
+        this.state = this.habitatState(this.dockedAt, t, this.state.mass);
+        return;
+      }
+    }
     this.state = propagateShip(this.spec, this.state, this.plan, t);
     if (before > 0 && this.propellant <= 1e-6) {
       this.depleted = true;
+      this.log("Propellant exhausted", "warning");
+    }
+  }
+
+  private finishAutopilot(ap: AutopilotState): void {
+    this.autopilot = null;
+    const check = this.checkDock(ap.target);
+    if (check.ok) {
+      this.dock(ap.target);
+      this.log("Arrived and docked at", "arrival", ap.target);
+    } else {
+      this.log(
+        `Autopilot finished ${(check.distance / 1e3).toFixed(0)} km (${check.reason ?? ""}) from`,
+        "warning",
+        ap.target,
+      );
       this.version++;
     }
   }
 
+  private log(text: string, kind: ShipEvent["kind"], habitat?: number): void {
+    this.events.push({ t: this.state.t, text, kind, habitat });
+    this.eventCount++;
+    if (this.events.length > 50) this.events.shift();
+    this.version++;
+  }
+
+  /** Manual plan edits take the ship off autopilot. */
   setPlan(plan: FlightPlan): void {
+    this.autopilot = null;
     this.plan = prunePlan(plan, this.state.t);
     this.repredict();
   }
 
   setTarget(id: number | null): void {
+    if (this.autopilot && id !== this.autopilot.target) this.disengage();
     this.target = id;
     this.updateApproach();
     this.version++;
   }
 
+  /** Fly a route computed by the navigation computer. Replaces the current plan. */
+  engage(route: RouteOption, target: number): void {
+    const r = route.result;
+    this.plan = { segments: r.plan.segments.map((s) => ({ ...s, id: this.newSegmentId() })) };
+    this.target = target;
+    this.autopilot = {
+      target,
+      mode: route.mode,
+      departure: route.departure,
+      arrival: r.endTime,
+      phases: r.phases,
+      expected: {
+        success: r.success,
+        missDistance: r.missDistance,
+        relativeSpeed: r.relativeSpeed,
+        propellantUsed: r.propellantUsed,
+      },
+    };
+    // The simulated flight is the prediction: same equations, same commands.
+    this.prediction = r.trajectory;
+    this.updateApproach();
+    this.log(
+      `Autopilot engaged: departure in ${((route.departure - this.state.t) / DAY).toFixed(1)} d`,
+      "info",
+    );
+  }
+
+  disengage(): void {
+    if (!this.autopilot) return;
+    this.autopilot = null;
+    this.plan = { segments: [] };
+    this.log("Autopilot disengaged", "info");
+    this.repredict();
+  }
+
+  /** Distance between the live ship and where the prediction says it should be (m). */
+  deviation(): number | null {
+    const p = this.prediction;
+    if (!p || this.dockedAt !== null || this.state.t < p.t[0]! || this.state.t > p.t[p.t.length - 1]!)
+      return null;
+    const s = predictedStateAt(p, this.state.t);
+    const r = this.state.r;
+    return Math.hypot(r[0] - s.r[0], r[1] - s.r[1], r[2] - s.r[2]);
+  }
+
   /** Recompute the predicted trajectory from the current state. */
   repredict(): void {
+    if (this.autopilot) {
+      this.updateApproach();
+      this.version++;
+      return;
+    }
     const start =
       this.dockedAt !== null
         ? this.habitatState(this.dockedAt, this.departureTime() ?? this.state.t, this.state.mass)
@@ -118,6 +228,7 @@ export class ShipController {
     this.dockedAt = id;
     this.state = this.habitatState(id, this.state.t, this.state.mass - check.propellant);
     this.plan = { segments: [] };
+    this.autopilot = null;
     if (this.target === id) this.target = null;
     this.repredict();
     return check;

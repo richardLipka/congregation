@@ -18,6 +18,8 @@ export interface UiState {
   shipVersion: number;
   visibleTypes: Record<HabitatType, boolean>;
   showOrbits: boolean;
+  /** Navigation computer panel open. */
+  navOpen: boolean;
   fps: number;
 }
 
@@ -50,6 +52,7 @@ export function createUiStore(): Store<UiState> {
     shipVersion: 0,
     visibleTypes: Object.fromEntries(HABITAT_TYPES.map((t) => [t, true])) as Record<HabitatType, boolean>,
     showOrbits: true,
+    navOpen: false,
     fps: 0,
   });
 }

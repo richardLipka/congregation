@@ -376,3 +376,145 @@ button:disabled {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Navigation computer */
+.navpanel {
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(860px, calc(100% - 20px));
+  max-height: calc(100% - 34vh - 90px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 10px 8px;
+  z-index: 5;
+}
+.navpanel .close {
+  margin-left: auto;
+}
+.nav-body {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.nav-side {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nav-side p {
+  margin: 0;
+}
+.chart-title {
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+.busy {
+  color: var(--accent);
+}
+.chart-wrap {
+  position: relative;
+}
+.chart-wrap canvas {
+  display: block;
+}
+.tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: #0a1424;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 7px;
+  font-size: 11px;
+  min-width: 160px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+.ramp-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  margin: 4px 0 0 46px;
+}
+.ramp-legend .ramp {
+  width: 120px;
+  height: 8px;
+  border-radius: 2px;
+}
+.ramp-legend .hatch {
+  width: 18px;
+  height: 10px;
+  margin-left: 10px;
+  background:
+    repeating-linear-gradient(135deg, rgba(3, 5, 10, 0.75) 0 1px, transparent 1px 4px),
+    rgba(79, 149, 230, 0.35);
+}
+.routes td:not(:nth-child(8)) {
+  white-space: nowrap;
+}
+.routes {
+  font-size: 12px;
+}
+.routes .sub {
+  color: var(--muted);
+  font-size: 10px;
+}
+.badge.ap {
+  background: #12304a;
+  color: #9fd2ff;
+  margin-left: 0;
+}
+.autopilot {
+  margin-top: 6px;
+}
+.phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.phase {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 6px;
+}
+.phase .sub {
+  color: var(--muted);
+  font-size: 10px;
+}
+.phase.active {
+  border-color: var(--accent);
+  background: rgba(111, 183, 255, 0.1);
+}
+.phase.past {
+  opacity: 0.45;
+}
+.ap-status {
+  margin-bottom: 6px;
+}
+.ap-status .sub {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 2px;
+}
+.ship-log {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  font-size: 11px;
+}
+.ship-log .sub {
+  color: var(--muted);
+  font-family: Consolas, monospace;
+}
+.ship-log .arrival {
+  color: #b4ff7a;
+}
+.ship-log .warning {
+  color: #ff8a6a;
+}

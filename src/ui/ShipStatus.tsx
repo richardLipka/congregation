@@ -1,9 +1,12 @@
 import type { Game } from "../game";
+import { PHASE_LABEL } from "../sim/nav/autopilot";
 import { controlAt } from "../sim/ship/plan";
+import { DAY } from "../sim/constants";
+import { formatDuration } from "../sim/time";
 import { characteristicAcceleration, deltaVRemaining, ionPower, sailAcceleration } from "../sim/ship/spec";
 import { norm } from "../sim/ship/vec";
 import { useTicker } from "./App";
-import { fmtAU, fmtLight } from "./format";
+import { fmtAU, fmtKm, fmtLight } from "./format";
 import { bump } from "./shipActions";
 import type { UiState } from "./store";
 
@@ -16,6 +19,9 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
   const prop = ship.propellant;
   const control = ship.dockedAt === null ? controlAt(ship.plan, clock.t) : { ion: null, sail: null };
   const target = ship.target !== null ? game.eph.stateAt(ship.target, clock.t) : null;
+  const ap = ship.autopilot;
+  const phase = ap?.phases.find((p) => clock.t >= p.start && clock.t < p.end);
+  const dev = ap ? ship.deviation() : null;
   const targetDist = target ? Math.hypot(s.r[0] - target.x, s.r[1] - target.y, s.r[2] - target.z) : null;
 
   return (
@@ -33,6 +39,20 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
         {control.sail && <span className="badge sail">SAIL</span>}
         {ship.depleted && <span className="badge warn">NO PROPELLANT</span>}
       </div>
+      {ap && (
+        <div className="ap-status" data-testid="ap-status">
+          <span className="badge ap">AUTOPILOT</span>{" "}
+          {clock.t < ap.departure
+            ? `Departs in ${formatDuration(ap.departure - clock.t)}`
+            : phase
+              ? PHASE_LABEL[phase.phase]
+              : "Arriving"}
+          <div className="sub">
+            ETA {formatDuration(Math.max(ap.arrival - clock.t, 0))}
+            {dev !== null && <> · off track {fmtKm(dev)}</>}
+          </div>
+        </div>
+      )}
       <div className="propbar" title="Propellant">
         <div style={{ width: `${(prop / spec.propellantCapacity) * 100}%` }} />
       </div>
@@ -66,6 +86,16 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
           </>
         )}
       </dl>
+      {ship.events.length > 0 && (
+        <ul className="ship-log" data-testid="ship-log">
+          {ship.events.slice(-4).map((e, n) => (
+            <li key={n} className={e.kind}>
+              <span className="sub">d{(e.t / DAY).toFixed(1)}</span> {e.text}
+              {e.habitat !== undefined && <> {world.habitats[e.habitat]!.name}</>}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="actions">
         <button className={ui.followShip ? "active" : ""} onClick={onFollow} title="Follow ship (G)">
           ⌖ Follow ship

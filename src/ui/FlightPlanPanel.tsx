@@ -1,12 +1,13 @@
 import type { Game } from "../game";
 import { DAY, DEG } from "../sim/constants";
+import { MODE_LABEL, PHASE_LABEL } from "../sim/nav/autopilot";
 import { SAIL_PRESETS, type IonDirection, type PlanSegment, type SailCommand } from "../sim/ship/plan";
 import { massFlow } from "../sim/ship/spec";
 import { formatDuration } from "../sim/time";
 import { ARC_COLOR } from "../render/ShipLayer";
 import { useTicker } from "./App";
 import { fmtKm } from "./format";
-import { updatePlan } from "./shipActions";
+import { bump, updatePlan } from "./shipActions";
 import type { UiState } from "./store";
 
 const ION_DIRECTIONS: { value: IonDirection["kind"]; label: string }[] = [
@@ -63,7 +64,7 @@ function NumberField({
   );
 }
 
-export function FlightPlanPanel({ game, ui }: { game: Game; ui: UiState }) {
+export function FlightPlanPanel({ game, ui, onNav }: { game: Game; ui: UiState; onNav: () => void }) {
   useTicker(4);
   const { ship, clock, world } = game;
   void ui.shipVersion; // re-render on plan changes
@@ -111,6 +112,14 @@ export function FlightPlanPanel({ game, ui }: { game: Game; ui: UiState }) {
     <div className="planpanel panel" data-testid="flight-plan">
       <div className="plan-header">
         <h3>Flight plan</h3>
+        <button
+          className={ui.navOpen ? "active" : ""}
+          onClick={onNav}
+          data-testid="open-nav"
+          title="Plan a transfer to the target (N)"
+        >
+          ◎ Nav computer
+        </button>
         <button onClick={addIon} data-testid="add-ion">
           + Ion burn
         </button>
@@ -145,7 +154,42 @@ export function FlightPlanPanel({ game, ui }: { game: Game; ui: UiState }) {
         </label>
       </div>
 
-      {segments.length === 0 ? (
+      {ship.autopilot ? (
+        <div className="autopilot" data-testid="autopilot">
+          <div>
+            <span className="badge ap">AUTOPILOT</span> {MODE_LABEL[ship.autopilot.mode]} to{" "}
+            <b>{world.habitats[ship.autopilot.target]!.name}</b>, arriving day{" "}
+            {day(ship.autopilot.arrival).toFixed(1)} (in{" "}
+            {formatDuration(Math.max(ship.autopilot.arrival - now, 0))}
+            ), propellant {(ship.autopilot.expected.propellantUsed / 1000).toFixed(1)} t.{" "}
+            <button
+              onClick={() => {
+                ship.disengage();
+                bump(game);
+              }}
+              data-testid="disengage"
+            >
+              Disengage
+            </button>
+          </div>
+          <div className="phases">
+            {ship.autopilot.phases.map((p, n) => {
+              const st = now >= p.end ? "past" : now >= p.start ? "active" : "";
+              return (
+                <span key={n} className={`phase ${p.phase} ${st}`}>
+                  {PHASE_LABEL[p.phase]}{" "}
+                  <span className="sub">
+                    day {day(p.start).toFixed(0)}–{day(p.end).toFixed(0)}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+          <p className="hint">
+            {segments.length} steering segments. Adding or editing segments takes the ship off autopilot.
+          </p>
+        </div>
+      ) : segments.length === 0 ? (
         <p className="hint">
           No segments. {ship.dockedAt !== null ? "The ship departs when the first segment starts. " : ""}Add
           an ion burn or a sail segment; the predicted trajectory updates instantly.

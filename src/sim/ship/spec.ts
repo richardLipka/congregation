@@ -1,5 +1,8 @@
 import { AU, C, G0, SUN_LUMINOSITY } from "../constants";
 
+/** Within this distance of a habitat the ship may dock by matching velocity (paid in propellant). */
+export const DOCK_RANGE = 1e8;
+
 export interface IonEngineSpec {
   /** Maximum thrust (N). */
   thrust: number;
