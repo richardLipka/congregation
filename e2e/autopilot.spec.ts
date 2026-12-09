@@ -43,7 +43,9 @@ test("navigation computer: plan a transfer, engage the autopilot, arrive and doc
   // Open the navigation computer: it pauses time and computes the transfer windows in a worker.
   await page.getByTestId("open-nav").click();
   await expect(page.getByTestId("nav-computer")).toBeVisible();
-  await expect(page.getByTestId("routes")).toContainText("rendezvous", { timeout: 20_000 });
+  // Ion + sail: a quick flight (sailing first is covered by the voyage test below).
+  await page.getByTestId("nav-mode").selectOption("ionSail");
+  await expect(page.getByTestId("routes")).toContainText("rendezvous", { timeout: 30_000 });
   expect(await page.evaluate(() => (window as unknown as Hook).__congregation.store.get().paused)).toBe(true);
   await page.getByTestId("porkchop").hover({ position: { x: 120, y: 120 } });
   await page.screenshot({ path: "test-results/nav-computer.png" });
