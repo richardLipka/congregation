@@ -31,6 +31,15 @@ export function TopBar({ game, ui, onOverview }: { game: Game; ui: UiState; onOv
           </button>
         ))}
       </div>
+      <button
+        className={ui.chronicleOpen ? "active" : ""}
+        onClick={() => store.set({ chronicleOpen: !ui.chronicleOpen })}
+        title="Polities, wars and history (H)"
+        data-testid="open-chronicle"
+        disabled={ui.historyYear < game.society.config.historyYears}
+      >
+        ☰ Chronicle
+      </button>
       <button onClick={onOverview} title="Whole system (Home)">
         ◎ Overview
       </button>

@@ -1,7 +1,7 @@
 import { AU, DEG, LIGHT_HOUR, TWO_PI } from "./constants";
 import {
   generatePhysics,
-  generatePopulation,
+  generateCapacity,
   type Habitat,
   type HabitatType,
   type Lane,
@@ -25,7 +25,7 @@ export interface WorldConfig {
 
 export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   seed: 13,
-  habitatCount: 5000,
+  habitatCount: 10000,
   inner: 0.4 * AU,
   // 1 light hour between the two farthest habitats ⇒ every apoapsis ≤ half a light hour (≈3.6 AU).
   maxApoapsis: Math.min(3.6 * AU, LIGHT_HOUR / 2),
@@ -139,7 +139,7 @@ export function generateWorld(partial: Partial<WorldConfig> = {}): World {
         laneId: k,
         elements: { ...lane.elements, m0: (laneM0 + j * spacing + jitter) % TWO_PI },
         physics,
-        population: generatePopulation(type, physics, rng),
+        capacity: generateCapacity(type, physics, rng),
       };
       lane.habitats.push(habitat.id);
       habitats.push(habitat);

@@ -6,6 +6,8 @@ type Hook = {
     ship: { dockedAt: number | null; autopilot: object | null; events: { text: string }[] };
     store: { set(p: object): void; get(): { paused: boolean } };
     clock: { t: number };
+    society: unknown;
+    reputation: { canDock(s: unknown, id: number, t: number): boolean };
   };
   __congregationMap: { focusShip(): void; overview(): void; distance: number; pitch: number };
 };
@@ -15,6 +17,8 @@ test("navigation computer: plan a transfer, engage the autopilot, arrive and doc
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/?seed=13&count=3000");
+  // Let the startup history of the Occupation finish so it does not compete with the frame loop.
+  await expect(page.getByTestId("history-progress")).toBeHidden({ timeout: 90_000 });
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
 
   // Select an in-plane swallower near 1.3 AU and target it.
@@ -23,7 +27,13 @@ test("navigation computer: plan a transfer, engage the autopilot, arrive and doc
     g.store.set({ paused: true });
     const AU = 1.495978707e11;
     const t = g.world.habitats
-      .filter((h) => h.type === "swallower" && Math.abs(h.elements.i) < 0.02)
+      // A port that will let us in (polities at war with our flag refuse docking).
+      .filter(
+        (h) =>
+          h.type === "swallower" &&
+          Math.abs(h.elements.i) < 0.02 &&
+          g.reputation.canDock(g.society, h.id, g.clock.t),
+      )
       .sort((a, b) => Math.abs(a.elements.a - 1.3 * AU) - Math.abs(b.elements.a - 1.3 * AU))[0]!;
     g.store.set({ selected: t.id });
     return t.id;

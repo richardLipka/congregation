@@ -518,3 +518,372 @@ button:disabled {
 .ship-log .warning {
   color: #ff8a6a;
 }
+
+/* Society */
+.polity-line {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 4px;
+}
+.polity-line .sub,
+.sub {
+  color: var(--muted);
+  font-size: 11px;
+}
+h4 {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: normal;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.ibars {
+  margin-top: 6px;
+}
+.ibar {
+  display: grid;
+  grid-template-columns: 82px 1fr 26px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  margin: 2px 0;
+}
+.ibar .ilabel {
+  color: var(--muted);
+}
+.ibar .itrack {
+  height: 6px;
+  background: #0f1a2b;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.ibar .itrack i {
+  display: block;
+  height: 100%;
+  background: #338ced;
+  border-radius: 0 3px 3px 0;
+}
+.ibar .ival {
+  text-align: right;
+  font-family: Consolas, monospace;
+}
+.market {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.market td {
+  padding: 1px 2px;
+}
+.market td:first-child {
+  text-transform: capitalize;
+}
+.num-cell {
+  text-align: right;
+  font-family: Consolas, monospace;
+}
+.good {
+  color: #7bd88f;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+button.link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.chron {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 11px;
+}
+.chron li {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0;
+}
+.chron .yr {
+  color: var(--muted);
+  font-family: Consolas, monospace;
+  min-width: 30px;
+  text-align: right;
+}
+.chron .war button,
+.chron .capture button {
+  color: #ff8a6a;
+}
+.chron .peace button,
+.chron .alliance button,
+.chron .union button {
+  color: #9fd2ff;
+}
+.chron .catastrophe button {
+  color: #e0b060;
+}
+.chron.long {
+  max-height: 40vh;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+.seg {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+.seg button {
+  flex: 1;
+  font-size: 11px;
+  padding: 2px 4px;
+}
+.map-legend {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: 11px;
+}
+.map-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+.ramp-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.ramp-key i {
+  flex: 1;
+  height: 8px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #0e3d7e, #1757ac, #2370cd, #338ced, #6aabf1, #9dc8f7, #cce3fd);
+}
+.traffic-key {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  margin: 2px 0 0 22px;
+}
+.traffic-key i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.history-overlay {
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 340px;
+  padding: 12px 16px;
+  z-index: 10;
+  pointer-events: none;
+}
+.history-overlay .propbar {
+  margin: 8px 0;
+}
+.chronicle {
+  top: 70px;
+  left: 270px;
+  right: 310px;
+  max-height: calc(100% - 34vh - 90px);
+  overflow-y: auto;
+  padding: 6px 10px 8px;
+  z-index: 6;
+}
+.chronicle .close {
+  margin-left: auto;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0;
+}
+.chron-table {
+  font-size: 12px;
+}
+.chron-table tr.clickable {
+  cursor: pointer;
+}
+.chron-table tr.clickable:hover td {
+  background: #12203a;
+}
+
+/* Merchants and reputation */
+.merchants {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 6px 0;
+  line-height: 1.5;
+}
+.standing b {
+  font-weight: 600;
+}
+.standing-honoured b,
+.standing-trusted b {
+  color: #7bd88f;
+}
+.standing-suspected b {
+  color: #e0b060;
+}
+.standing-unwelcome b {
+  color: #ff8a6a;
+}
+
+/* Chronicle timeline */
+.timeline .slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 8px;
+}
+.timeline .slider-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+.timeline .slider-row input[type="range"] {
+  flex: 1;
+}
+.ycharts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px 14px;
+}
+.ychart {
+  position: relative;
+  margin: 0;
+}
+.ychart figcaption {
+  font-size: 12px;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+.ychart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: crosshair;
+}
+.ychart .grid {
+  stroke: #1e2c40;
+  stroke-width: 1;
+}
+.ychart .tick {
+  fill: var(--muted);
+  font-size: 9px;
+}
+.ychart .series {
+  fill: none;
+  stroke: #338ced;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.ychart .crosshair {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.ychart .marker {
+  stroke: #e0b060;
+  stroke-width: 1.5;
+}
+.ychart .dotmark {
+  fill: #338ced;
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.ytip {
+  position: absolute;
+  top: 16px;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.market th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 2px 1px;
+  font-size: 11px;
+}
+.affairs p {
+  margin: 3px 0;
+}
+.chron .plague button,
+.chron .flare button,
+.chron .famine button,
+.chron .collision button,
+.chron .riot button {
+  color: #e0b060;
+}
+.chron .bauble button,
+.chron .artifact button {
+  color: #b9a3ff;
+}
+.chron .faction button,
+.chron .secession button {
+  color: #ffb27a;
+}
+
+/* Legends: epithets, notable events and people (LegendViews.tsx). */
+.chron .succession button,
+.chron .rename button {
+  color: #d8c38a;
+}
+.epithet {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.epithet i {
+  color: #e8d9a8;
+}
+.legend h4 {
+  margin-bottom: 2px;
+}
+.chron.notable li span:last-child {
+  color: var(--text, inherit);
+}
+.people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 11px;
+}
+.people > li {
+  margin: 2px 0;
+}
+.deeds {
+  list-style: none;
+  margin: 2px 0 4px 10px;
+  padding: 0;
+  color: var(--muted);
+}
+.deeds .yr {
+  font-family: Consolas, monospace;
+  display: inline-block;
+  min-width: 30px;
+  text-align: right;
+}
+.fortunes .ychart {
+  margin: 4px 0 0;
+}

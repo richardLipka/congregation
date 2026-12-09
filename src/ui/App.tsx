@@ -7,6 +7,10 @@ import { HabitatPanel } from "./HabitatPanel";
 import { FlightPlanPanel } from "./FlightPlanPanel";
 import { NavComputer } from "./NavComputer";
 import { NavClient } from "../nav/navClient";
+import { ChroniclePanel, HistoryOverlay } from "./SocietyViews";
+import type { MapMode } from "../render/societyColors";
+import { ShipInfoPanel } from "./FleetViews";
+import { historyPath, launchFleet, restoreHistory, type WorldHistory } from "../sim/society/history";
 import { bump } from "./shipActions";
 import { WARP_LEVELS } from "./store";
 
@@ -23,9 +27,14 @@ export function App({ game }: { game: Game }) {
   }, []);
 
   useArrivalPause(game);
+  useHistory(game);
 
   useEffect(() => {
-    const m = new NavMap(host.current!, game.world, game.eph, game.store, game.clock, game.ship);
+    const m = new NavMap(host.current!, game.world, game.eph, game.store, game.clock, game.ship, () => ({
+      society: game.society,
+      fleet: game.fleet,
+      reputation: game.reputation,
+    }));
     m.start();
     setMap(m);
     (window as unknown as { __congregationMap: NavMap }).__congregationMap = m; // debug / perf hook
@@ -51,11 +60,16 @@ export function App({ game }: { game: Game }) {
         game.ship.setTarget(game.ship.target === s.selected ? null : s.selected);
         bump(game);
       } else if (e.key === "Escape") {
-        game.store.set({ selected: null, rulerTarget: null, follow: false });
+        game.store.set({ selected: null, selectedShip: null, rulerTarget: null, follow: false });
       } else if (e.key === "Home") {
         map?.overview();
       } else if (e.key === "n") {
         toggleNav(game);
+      } else if (e.key === "h") {
+        game.store.set({ chronicleOpen: !s.chronicleOpen });
+      } else if (e.key === "m") {
+        const modes: MapMode[] = ["type", "polity", "prosperity", "standing", "plague"];
+        game.store.set({ mapMode: modes[(modes.indexOf(s.mapMode) + 1) % modes.length]! });
       } else if (e.key === "o") {
         game.store.set({ showOrbits: !s.showOrbits });
       }
@@ -75,17 +89,86 @@ export function App({ game }: { game: Game }) {
         onFollowShip={() => map?.focusShip()}
       />
       {ui.selected !== null && <HabitatPanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />}
+      {ui.selected === null && ui.selectedShip !== null && (
+        <ShipInfoPanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />
+      )}
       <FlightPlanPanel game={game} ui={ui} onNav={() => toggleNav(game)} />
+      {ui.chronicleOpen && (
+        <ChroniclePanel
+          game={game}
+          ui={ui}
+          onFocus={(id) => map?.focusOn(id)}
+          onClose={() => game.store.set({ chronicleOpen: false })}
+        />
+      )}
+      <HistoryOverlay game={game} ui={ui} />
       {ui.navOpen && nav && (
         <NavComputer game={game} ui={ui} nav={nav} onClose={() => game.store.set({ navOpen: false })} />
       )}
       <div className="help">
         Drag: rotate · Right-drag: pan · Wheel: zoom · Click: select · Double-click / F: follow · Shift+click:
-        measure distance · Space: pause · , . : warp · T: target · N: nav computer · G: ship · O: orbits ·
-        Home: overview · Esc: clear
+        measure distance · Space: pause · , . : warp · T: target · N: nav computer · G: ship · H: chronicle ·
+        M: map colours · O: orbits · Home: overview · Esc: clear
       </div>
     </div>
   );
+}
+
+/**
+ * Load the stored history of this world (public/worlds, made by npm run pregen). Without one, run the
+ * history of the Occupation here in slices so the page stays responsive, reporting progress.
+ */
+function useHistory(game: Game): void {
+  useEffect(() => {
+    let cancelled = false;
+    const channel = new MessageChannel();
+    const { seed } = game.world.config;
+    const count = game.world.habitats.length;
+
+    const simulate = () => {
+      if (cancelled) return;
+      const soc = game.society;
+      const H = soc.config.historyYears;
+      game.store.set({ historySource: "simulated" });
+      // MessageChannel yields without the timer throttling browsers apply to hidden tabs.
+      const slice = () => {
+        if (cancelled) return;
+        const t0 = performance.now();
+        const budget = document.hidden ? 250 : 40;
+        while (soc.year < H && performance.now() - t0 < budget) soc.step();
+        if (soc.year < H) {
+          game.store.set({ historyYear: soc.year });
+          channel.port2.postMessage(null);
+        } else {
+          soc.applyNames();
+          game.fleet = launchFleet(soc, game.eph, seed);
+          game.store.set({ historyYear: soc.year });
+        }
+      };
+      channel.port1.onmessage = slice;
+      slice();
+    };
+
+    fetch(`${import.meta.env.BASE_URL}${historyPath(seed, count)}`)
+      .then((r) => (r.ok && r.headers.get("content-type")?.includes("json") ? r.json() : null))
+      .then((h: WorldHistory | null) => {
+        if (cancelled) return;
+        if (!h) return simulate();
+        const { society, fleet } = restoreHistory(game.world, game.eph, h);
+        society.applyNames();
+        game.society = society;
+        game.fleet = fleet;
+        game.store.set({ historySource: "stored", historyYear: society.year });
+      })
+      .catch((err: unknown) => {
+        console.warn("Stored history unavailable, simulating:", err);
+        simulate();
+      });
+    return () => {
+      cancelled = true;
+      channel.port1.close();
+    };
+  }, [game]);
 }
 
 /** Opening the navigation computer pauses time so the transfer windows stay valid while you choose. */

@@ -47,7 +47,8 @@ export interface Habitat {
   laneId: number;
   elements: OrbitalElements;
   physics: HabitatPhysics;
-  population: number;
+  /** Population the habitat can hold once fully restored (area × density); the society sim sets the actual population. */
+  capacity: number;
 }
 
 const ROCK_DENSITY = 2500;
@@ -105,7 +106,7 @@ export function generatePhysics(type: HabitatType, rng: Rng): HabitatPhysics {
   }
 }
 
-export function generatePopulation(type: HabitatType, physics: HabitatPhysics, rng: Rng): number {
+export function generateCapacity(type: HabitatType, physics: HabitatPhysics, rng: Rng): number {
   if (type === "bauble") return 0;
   const area =
     type === "cylinder"

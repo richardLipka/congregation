@@ -8,6 +8,7 @@ import { useTicker } from "./App";
 import { fmtAU, fmtG, fmtKm, fmtLight, fmtSci } from "./format";
 import type { UiState } from "./store";
 import { bump } from "./shipActions";
+import { SocietySection } from "./SocietyViews";
 
 const LANE_LABEL = {
   disc: "Main disc",
@@ -68,6 +69,7 @@ export function HabitatPanel({
         <button onClick={() => store.set({ selected: null, follow: false })}>✕</button>
       </div>
       <DockRow game={game} id={h.id} />
+      <SocietySection game={game} id={h.id} onFocus={onFocus} />
 
       <section>
         <h3>Orbit</h3>
@@ -124,8 +126,12 @@ export function HabitatPanel({
           )}
           <dt>Mass</dt>
           <dd>{fmtSci(p.mass, "kg")}</dd>
-          <dt>Population</dt>
-          <dd>{h.type === "bauble" ? "sealed" : h.population.toLocaleString()}</dd>
+          {h.type !== "bauble" && (
+            <>
+              <dt>Room for</dt>
+              <dd>{h.capacity.toLocaleString()} people</dd>
+            </>
+          )}
         </dl>
       </section>
 

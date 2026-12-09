@@ -1,4 +1,5 @@
 import { HABITAT_TYPES, type HabitatType } from "../sim/habitat";
+import type { MapMode } from "../render/societyColors";
 
 /** Time-warp levels in simulated seconds per real second. */
 export const WARP_LEVELS = [1, 60, 3600, 86_400, 604_800, 2_592_000, 31_557_600] as const;
@@ -8,6 +9,8 @@ export interface UiState {
   warpIndex: number;
   paused: boolean;
   selected: number | null;
+  /** Merchant ship (fleet id) shown in the ship info panel. */
+  selectedShip: number | null;
   /** Second habitat for the distance / light-delay ruler. */
   rulerTarget: number | null;
   hovered: number | null;
@@ -20,6 +23,18 @@ export interface UiState {
   showOrbits: boolean;
   /** Navigation computer panel open. */
   navOpen: boolean;
+  /** What habitat markers are coloured by. */
+  mapMode: MapMode;
+  /** Chronicle (polities, wars, history) panel open. */
+  chronicleOpen: boolean;
+  /** Show sunjammer traffic on the map. */
+  showTraffic: boolean;
+  /** Occupation year reached by the history simulation (progress while it runs at startup). */
+  historyYear: number;
+  /** Year shown on the political map from the timeline (null = the present). */
+  historyView: number | null;
+  /** Where the history came from: still loading, a stored file, or simulated in this browser. */
+  historySource: "loading" | "stored" | "simulated";
   fps: number;
 }
 
@@ -45,6 +60,7 @@ export function createUiStore(): Store<UiState> {
     warpIndex: 3,
     paused: false,
     selected: null,
+    selectedShip: null,
     rulerTarget: null,
     hovered: null,
     follow: false,
@@ -53,6 +69,12 @@ export function createUiStore(): Store<UiState> {
     visibleTypes: Object.fromEntries(HABITAT_TYPES.map((t) => [t, true])) as Record<HabitatType, boolean>,
     showOrbits: true,
     navOpen: false,
+    mapMode: "type",
+    chronicleOpen: false,
+    showTraffic: true,
+    historyYear: 0,
+    historyView: null,
+    historySource: "loading",
     fps: 0,
   });
 }

@@ -4,6 +4,8 @@ test("nav map loads, time runs, search selects and focuses a habitat", async ({ 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/?seed=13&count=2000");
+  // Let the startup history of the Occupation finish so it does not compete with the frame loop.
+  await expect(page.getByTestId("history-progress")).toBeHidden({ timeout: 90_000 });
 
   await expect(page.locator("canvas.navmap-canvas")).toBeVisible();
   const clock = page.getByTestId("clock");

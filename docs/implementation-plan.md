@@ -100,6 +100,28 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 * Route comparison table: fastest / cheapest / sail-only / safest (min Sun distance, avoids hostile zones).
 * **Exit:** "Plot course to X" gives options with ETA, propellant and risk, and the ship flies itself at warp.
 
+### Society and history (added after Phase 3)
+
+> **Status (implemented):** see [society-model.md](society-model.md). A deterministic yearly simulation
+> runs 600 years of the current Occupation before play and keeps running during play: cradles spread
+> humans by sunjammer; habitats develop industry, agriculture, culture, finances, cooperation and trade;
+> polities form alliances, fight wars, capture habitats, splinter and unite; catastrophes create ruins.
+> It feeds the habitat panel, the political and prosperity map views, the chronicle and visible traffic.
+> Market prices per habitat are derived from it and are the hook for the Phase 4 economy.
+> Later additions: random incidents (solar flares, collisions, hydroponic collapse, epidemics carried
+> by sunjammers, cracked baubles and Occupation artifacts) that drive trust between polities and
+> grievance within them; factions confined to one sunjammer flight that rise and secede, sometimes
+> backed by rivals; railgun food relief between fellow and allied habitats; 84 goods in seven
+> categories, including ship parts and alien bones. Legends after Dwarf Fortress: notable people,
+> succession and contested claims, grudges and wars of vengeance, named famines and flares, renamed
+> habitats, decadal records and epithets. Further ideas are in
+> [dwarf-fortress-analysis.md](dwarf-fortress-analysis.md).
+> Polities hold directed trust and suspicion of each other. States stay cohesive while their worlds are
+> within easy sailing reach, so large states and alliance blocs form. The player has a trust and
+> suspicion standing with every polity, and unwelcome ports refuse docking. 1500 merchant sunjammers
+> trade on price spreads and move prices. The default world (10,000 habitats) ships its stored history
+> (`npm run pregen`), including an ownership log for maps of any past year.
+
 ### Phase 4: Ship management and economy
 * **Top-down ship view** (ortho camera): deck grid, rooms, crew walking (rot.js A\*), jobs and needs (utility AI).
 * Ship editor on the same grid; the ship layout is the single model reused by combat damage and boarding maps.

@@ -7,6 +7,15 @@ import { WARP_LEVELS, type Clock, type Store, type UiState } from "../ui/store";
 import { LANE_COLOR, TYPE_COLOR } from "./colors";
 import { ShipLayer } from "./ShipLayer";
 import type { ShipController } from "../sim/ship/controller";
+import type { Society } from "../sim/society/society";
+import type { Fleet } from "../sim/society/fleet";
+import type { Reputation } from "../sim/society/reputation";
+import { YEAR } from "../sim/constants";
+
+/** Where the map finds the (replaceable) society, merchant fleet and the player's reputation. */
+export type SocietySource = () => { society: Society; fleet: Fleet | null; reputation: Reputation };
+import { mapColoring } from "./societyColors";
+import { TrafficLayer } from "./TrafficLayer";
 
 const ORBIT_SEGMENTS = 128;
 const FOCUS_SEGMENTS = 720;
@@ -68,6 +77,9 @@ export class NavMap {
   private readonly disposers: (() => void)[] = [];
   private readonly shipLayer: ShipLayer | null;
   private frameCount = 0;
+  private readonly traffic: TrafficLayer | null;
+  private markerColors: Float32Array | null = null;
+  private colorKey = "";
 
   constructor(
     private readonly container: HTMLElement,
@@ -76,6 +88,7 @@ export class NavMap {
     private readonly store: Store<UiState>,
     private readonly clock: Clock,
     private readonly ship: ShipController | null = null,
+    private readonly source: SocietySource | null = null,
   ) {
     const n = eph.count;
     this.pos64 = new Float64Array(n * 3);
@@ -139,6 +152,8 @@ export class NavMap {
     );
     this.shipLayer = ship ? new ShipLayer(ship, eph, this.labelLayer) : null;
     if (this.shipLayer) this.scene.add(this.shipLayer.group);
+    this.traffic = source ? new TrafficLayer(eph) : null;
+    if (this.traffic) this.scene.add(this.traffic.group);
 
     this.bindInput();
     this.resize();
@@ -160,6 +175,7 @@ export class NavMap {
     cancelAnimationFrame(this.raf);
     this.disposers.forEach((d) => d());
     this.shipLayer?.dispose();
+    this.traffic?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labelLayer.remove();
@@ -216,6 +232,14 @@ export class NavMap {
       this.ship.advance(this.clock.t);
       if (++this.frameCount % 15 === 0) this.ship.refreshApproach();
     }
+    const src = this.source?.();
+    const soc = src?.society;
+    const ready = !!soc && soc.year >= soc.config.historyYears;
+    if (ready) {
+      if (soc.advanceTo(this.clock.t)) soc.applyNames();
+      src!.fleet?.advanceTo(this.clock.t);
+    }
+    this.updateMarkerColors(ui);
     this.updateCameraTarget(ui, now);
     this.updateCamera();
 
@@ -248,6 +272,14 @@ export class NavMap {
       (l.material as THREE.LineBasicMaterial).opacity = 0.35 * THREE.MathUtils.clamp(fade * 1.5, 0, 1);
     });
 
+    if (this.traffic) this.traffic.selectedShip = ui.selectedShip;
+    this.traffic?.update(
+      ready ? src! : null,
+      this.target,
+      this.clock.t,
+      this.renderer.getPixelRatio(),
+      ui.showTraffic,
+    );
     this.updateFocusLine(ui);
     this.updateRingsAndRuler(ui);
     this.shipLayer?.update(
@@ -563,6 +595,39 @@ export class NavMap {
     return { lines, material };
   }
 
+  /** Society the markers were last coloured from (it is replaced when a stored history loads). */
+  private coloredFrom: Society | null = null;
+
+  /** Recolour habitat markers when the map mode, the selection or the society changes. */
+  private updateMarkerColors(ui: UiState): void {
+    const src = this.source?.();
+    const soc = src?.society;
+    const ready = !!soc && soc.year >= soc.config.historyYears;
+    const viewYear = ui.mapMode === "polity" ? ui.historyView : null;
+    const standing =
+      ui.mapMode === "standing" ? `${src!.reputation.version}:${Math.floor(this.clock.t / (YEAR / 12))}` : "";
+    const key = `${ui.mapMode}|${ui.mapMode === "polity" ? ui.selected : ""}|${viewYear}|${standing}|${ready ? soc.version : -1}`;
+    if ((key === this.colorKey && soc === this.coloredFrom) || !this.markerColors) return;
+    this.coloredFrom = soc ?? null;
+    this.colorKey = key;
+    const coloring = mapColoring(
+      ready ? ui.mapMode : "type",
+      ready ? soc : null,
+      this.world.habitats.map((h) => h.type),
+      ui.selected,
+      { viewYear, reputation: src?.reputation, t: this.clock.t },
+    );
+    const c = new THREE.Color();
+    const cache = new Map<string, THREE.Color>();
+    for (let k = 0; k < this.eph.count; k++) {
+      const hex = coloring.colorOf(k);
+      let col = cache.get(hex);
+      if (!col) cache.set(hex, (col = c.clone().set(hex)));
+      this.markerColors.set([col.r, col.g, col.b], k * 3);
+    }
+    this.markers.geometry.getAttribute("color").needsUpdate = true;
+  }
+
   private createMarkers(): { points: THREE.Points; material: THREE.ShaderMaterial } {
     const n = this.eph.count;
     const colors = new Float32Array(n * 3);
@@ -583,6 +648,7 @@ export class NavMap {
       new THREE.BufferAttribute(this.markerPos, 3).setUsage(THREE.DynamicDrawUsage),
     );
     geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    this.markerColors = colors;
     geom.setAttribute("size", new THREE.BufferAttribute(sizes, 1));
     geom.setAttribute("typeIndex", new THREE.BufferAttribute(types, 1));
     const material = new THREE.ShaderMaterial({
@@ -693,11 +759,25 @@ export class NavMap {
       this.drag = null;
       if (!drag || drag.moved || drag.button !== 0) return;
       const rect = el.getBoundingClientRect();
-      const id = this.pick(e.clientX - rect.left, e.clientY - rect.top);
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const id = this.pick(px, py);
       if (e.shiftKey) {
         if (id !== null) this.store.set({ rulerTarget: id });
+      } else if (id === null && this.traffic) {
+        // No habitat under the cursor: perhaps a merchant ship.
+        const vp = new THREE.Matrix4().multiplyMatrices(
+          this.camera.projectionMatrix,
+          this.camera.matrixWorldInverse,
+        );
+        const v = this.traffic.pick(vp, el.clientWidth, el.clientHeight, px, py, PICK_RADIUS_PX);
+        this.store.set({ selected: null, selectedShip: v?.ship ?? null, follow: false });
       } else {
-        this.store.set({ selected: id, follow: id === null ? false : this.store.get().follow });
+        this.store.set({
+          selected: id,
+          selectedShip: null,
+          follow: id === null ? false : this.store.get().follow,
+        });
       }
     });
     on(el, "dblclick", (e) => {

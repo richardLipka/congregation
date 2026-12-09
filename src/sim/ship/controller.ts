@@ -56,6 +56,12 @@ export class ShipController {
   /** Increments on every change the UI should re-render for. */
   version = 0;
   private nextSegmentId = 1;
+  /**
+   * Optional port authority: returns a reason when the habitat refuses the ship (reputation), and is
+   * told about every docking. Set by the game once the society exists.
+   */
+  dockGuard: ((id: number, t: number) => string | null) | null = null;
+  onDocked: ((id: number, t: number) => void) | null = null;
 
   constructor(
     readonly spec: ShipSpec,
@@ -218,6 +224,8 @@ export class ShipController {
     if (distance > DOCK_RANGE) return { ok: false, distance, deltaV, propellant, reason: "out of range" };
     if (propellant > this.propellant)
       return { ok: false, distance, deltaV, propellant, reason: "not enough propellant" };
+    const refused = this.dockGuard?.(id, s.t) ?? null;
+    if (refused) return { ok: false, distance, deltaV, propellant, reason: refused };
     return { ok: true, distance, deltaV, propellant };
   }
 
@@ -231,6 +239,7 @@ export class ShipController {
     this.autopilot = null;
     if (this.target === id) this.target = null;
     this.repredict();
+    this.onDocked?.(id, this.state.t);
     return check;
   }
 

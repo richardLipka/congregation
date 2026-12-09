@@ -15,6 +15,8 @@ test("plan a sail spiral to a target, see the closest approach, depart and fly",
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/?seed=13&count=3000");
+  // Let the startup history of the Occupation finish so it does not compete with the frame loop.
+  await expect(page.getByTestId("history-progress")).toBeHidden({ timeout: 90_000 });
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
 
   // Pick a target ~1.15 AU and pause.
@@ -52,13 +54,15 @@ test("plan a sail spiral to a target, see the closest approach, depart and fly",
   await page.evaluate(() =>
     (window as unknown as Hook).__congregation.store.set({ paused: false, warpIndex: 5 }),
   );
-  await page.waitForTimeout(2500);
-  const status = await page.evaluate(() => {
-    const g = (window as unknown as Hook).__congregation;
-    return { docked: g.ship.dockedAt, propellant: g.ship.propellant };
-  });
-  expect(status.docked).toBeNull();
-  expect(status.propellant).toBeLessThan(200_000);
+  // Wait for the burn rather than a fixed time: game time per frame is capped, so under slow headless
+  // rendering the ion segment starts later in wall-clock time.
+  const status = () =>
+    page.evaluate(() => {
+      const g = (window as unknown as Hook).__congregation;
+      return { docked: g.ship.dockedAt, propellant: g.ship.propellant };
+    });
+  await expect.poll(async () => (await status()).docked, { timeout: 15_000 }).toBeNull();
+  await expect.poll(async () => (await status()).propellant, { timeout: 20_000 }).toBeLessThan(200_000);
   await page.screenshot({ path: "test-results/ship-flying.png" });
   expect(errors).toEqual([]);
 });

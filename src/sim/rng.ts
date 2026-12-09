@@ -13,6 +13,17 @@ export class Rng {
     for (let i = 0; i < 16; i++) this.next();
   }
 
+  getState(): [number, number, number, number] {
+    return [this.a, this.b, this.c, this.d];
+  }
+
+  setState([a, b, c, d]: readonly [number, number, number, number]): void {
+    this.a = a;
+    this.b = b;
+    this.c = c;
+    this.d = d;
+  }
+
   /** Uniform in [0, 1). */
   next(): number {
     this.a >>>= 0;

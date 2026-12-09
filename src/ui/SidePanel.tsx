@@ -6,6 +6,7 @@ import { TYPE_COLOR } from "../render/colors";
 import { fmtAU, fmtLight } from "./format";
 import type { UiState } from "./store";
 import { ShipStatus } from "./ShipStatus";
+import { MapModeSection, historyDone } from "./SocietyViews";
 
 export function SidePanel({
   game,
@@ -26,9 +27,9 @@ export function SidePanel({
     world.habitats.forEach((h) => counts[h.type]++);
     const exotic = world.lanes.filter((l) => l.cls !== "disc").length;
     const maxApo = Math.max(...world.lanes.map((l) => apoapsis(l.elements)));
-    const population = world.habitats.reduce((s, h) => s + h.population, 0);
-    return { counts, exotic, maxApo, population };
+    return { counts, exotic, maxApo };
   }, [world]);
+  const population = historyDone(game.society) ? game.society.totalPopulation() : null;
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -52,7 +53,7 @@ export function SidePanel({
             {world.lanes.length.toLocaleString()} ({stats.exotic} exotic)
           </dd>
           <dt>Population</dt>
-          <dd>{(stats.population / 1e9).toFixed(2)} bn</dd>
+          <dd>{population === null ? "…" : `${(population / 1e9).toFixed(2)} bn`}</dd>
           <dt>Outermost orbit</dt>
           <dd>{fmtAU(stats.maxApo, 2)}</dd>
           <dt>Max comm delay</dt>
@@ -80,6 +81,7 @@ export function SidePanel({
           Orbit lines
         </label>
       </section>
+      <MapModeSection game={game} ui={ui} />
       <section>
         <h3>Search</h3>
         <input
