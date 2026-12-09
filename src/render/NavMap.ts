@@ -13,8 +13,14 @@ import type { Reputation } from "../sim/society/reputation";
 import { YEAR } from "../sim/constants";
 
 /** Where the map finds the (replaceable) society, merchant fleet and the player's reputation. */
-export type SocietySource = () => { society: Society; fleet: Fleet | null; reputation: Reputation };
+export type SocietySource = () => {
+  society: Society;
+  fleet: Fleet | null;
+  reputation: Reputation;
+  reach?: Reach | null;
+};
 import { mapColoring } from "./societyColors";
+import type { Reach } from "../sim/nav/reach";
 import { TrafficLayer } from "./TrafficLayer";
 
 const ORBIT_SEGMENTS = 128;
@@ -606,16 +612,22 @@ export class NavMap {
     const viewYear = ui.mapMode === "polity" ? ui.historyView : null;
     const standing =
       ui.mapMode === "standing" ? `${src!.reputation.version}:${Math.floor(this.clock.t / (YEAR / 12))}` : "";
-    const key = `${ui.mapMode}|${ui.mapMode === "polity" ? ui.selected : ""}|${viewYear}|${standing}|${ready ? soc.version : -1}`;
+    const key = `${ui.mapMode}|${ui.mapMode === "polity" ? ui.selected : ""}|${viewYear}|${standing}|${ready ? soc.version : -1}|${ui.mapMode === "reach" ? ui.reachVersion : ""}`;
     if ((key === this.colorKey && soc === this.coloredFrom) || !this.markerColors) return;
     this.coloredFrom = soc ?? null;
     this.colorKey = key;
     const coloring = mapColoring(
-      ready ? ui.mapMode : "type",
+      ready || ui.mapMode === "reach" ? ui.mapMode : "type",
       ready ? soc : null,
       this.world.habitats.map((h) => h.type),
       ui.selected,
-      { viewYear, reputation: src?.reputation, t: this.clock.t },
+      {
+        viewYear,
+        reputation: src?.reputation,
+        t: this.clock.t,
+        reach: src?.reach,
+        refused: ready ? (i) => !src!.reputation.canDock(soc, i, this.clock.t) : undefined,
+      },
     );
     const c = new THREE.Color();
     const cache = new Map<string, THREE.Color>();

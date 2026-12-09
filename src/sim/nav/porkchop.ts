@@ -1,5 +1,6 @@
 import { DAY, SUN_GM, YEAR } from "../constants";
 import { propellantFor, type ShipSpec } from "../ship/spec";
+import { budgetPropellant, sailBudget, splitSunward } from "./sailBudget";
 import { cross, norm, sub, unit } from "../ship/vec";
 import { simulateAutopilot, type AutopilotResult, type PropulsionMode } from "./autopilot";
 import { bodyState, type Body } from "./bodies";
@@ -27,6 +28,13 @@ export interface Porkchop {
   dv: number[];
   /** 1 if the low-thrust ship can fly it: propellant (with 15 % finite-burn margin) and burn time ≤ half the flight. */
   feasible: number[];
+  /**
+   * Estimated propellant (kg) when the sail is used first: the sail is credited with a share of what it
+   * can give over the flight, the ion drive with the rest of the Δv. Infinity without a solution.
+   */
+  sailPropellant: number[];
+  /** Share of the impulsive Δv the sail is expected to give on a sail-first flight (0–1). */
+  sailShare: number[];
 }
 
 /** Margin on impulsive Δv for finite-burn (gravity) losses of a low-thrust ship. */
@@ -57,6 +65,8 @@ export function computePorkchop(req: PorkchopRequest): Porkchop {
   for (let j = 0; j < req.nTof; j++) tofs.push(req.tofMin + ((req.tofMax - req.tofMin) * j) / (req.nTof - 1));
   const dv: number[] = [];
   const feasible: number[] = [];
+  const sailPropellant: number[] = [];
+  const sailShare: number[] = [];
   const propellant = req.mass - req.spec.dryMass;
   const aIon = req.spec.ion.thrust / req.mass;
   for (const td of depTimes) {
@@ -68,6 +78,8 @@ export function computePorkchop(req: PorkchopRequest): Porkchop {
       if (!lam) {
         dv.push(NaN);
         feasible.push(0);
+        sailPropellant.push(Infinity);
+        sailShare.push(0);
         continue;
       }
       const total = norm(sub(lam.v1, o.v)) + norm(sub(t.v, lam.v2));
@@ -76,9 +88,19 @@ export function computePorkchop(req: PorkchopRequest): Porkchop {
         propellantFor(req.spec, req.mass, total * FINITE_BURN_MARGIN) <= propellant &&
         total / aIon <= 0.5 * tof;
       feasible.push(ok ? 1 : 0);
+      // Sail first: the sunward parts and what the sail cannot give in time fall to the ion drive.
+      const b = sailBudget(
+        req.spec,
+        req.mass,
+        splitSunward(sub(lam.v1, o.v), o.r),
+        splitSunward(sub(t.v, lam.v2), t.r),
+        tof,
+      );
+      sailPropellant.push(budgetPropellant(req.spec, req.mass, b));
+      sailShare.push(b.sailDv / Math.max(total, 1));
     }
   }
-  return { req, depTimes, tofs, dv, feasible };
+  return { req, depTimes, tofs, dv, feasible, sailPropellant, sailShare };
 }
 
 export interface RouteOption {
@@ -120,7 +142,10 @@ export function simulateRoute(
 export function suggestRoutes(pc: Porkchop, mode: PropulsionMode): RouteOption[] {
   const n = pc.tofs.length;
   const cells: number[] = [];
-  for (let k = 0; k < pc.dv.length; k++) if (pc.feasible[k]) cells.push(k);
+  const propellant = pc.req.mass - pc.req.spec.dryMass;
+  // Sail first: any cell whose sail-credited propellant estimate fits the tank is worth a try.
+  for (let k = 0; k < pc.dv.length; k++)
+    if (mode === "sail" ? pc.sailPropellant[k]! <= propellant : pc.feasible[k]) cells.push(k);
   if (cells.length === 0) return [];
   const arrival = (k: number) => pc.depTimes[Math.floor(k / n)]! + pc.tofs[k % n]!;
   const byDv = [...cells].sort((a, b) => pc.dv[a]! - pc.dv[b]!);
@@ -161,6 +186,20 @@ export function suggestRoutes(pc: Porkchop, mode: PropulsionMode): RouteOption[]
     }
     return earliestUnder(lo);
   };
+  // Sail first: the estimate is rough (±2×), so fly the most promising cells and keep whichever
+  // flight, of all those flown for any suggestion, actually used the least propellant.
+  const leastPropellant = () => {
+    const ranked = [...cells].sort((a, b) => pc.sailPropellant[a]! - pc.sailPropellant[b]!);
+    for (const k of ranked.slice(0, MAX_TRIES)) fly("Least propellant", k);
+    let best: number | null = null;
+    for (const [k, r] of flown)
+      if (
+        r.result.success &&
+        (best === null || r.result.propellantUsed < flown.get(best)!.result.propellantUsed)
+      )
+        best = k;
+    return best ?? ranked[0] ?? null;
+  };
   const picks: [string, number | null][] = [
     ["Fastest", fastest()],
     [
@@ -170,14 +209,14 @@ export function suggestRoutes(pc: Porkchop, mode: PropulsionMode): RouteOption[]
         byArrival.filter((k) => pc.dv[k]! <= cheapestDv * 1.3 + 500),
       ),
     ],
-    ["Cheapest", firstFlyable("Cheapest", byDv)],
+    mode === "sail" ? ["Least propellant", leastPropellant()] : ["Cheapest", firstFlyable("Cheapest", byDv)],
   ];
   const out = new Map<number, RouteOption>();
   for (const [label, k] of picks) {
     if (k === null) continue;
     const prev = out.get(k);
     if (prev) prev.label += ` / ${label}`;
-    else out.set(k, { ...flown.get(k)!, label });
+    else out.set(k, { ...fly(label, k), label });
   }
   return [...out.values()];
 }

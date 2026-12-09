@@ -81,3 +81,64 @@ test("navigation computer: plan a transfer, engage the autopilot, arrive and doc
     .toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("reach map and a voyage through refuelling stops", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/");
+  await expect(page.getByTestId("ship-status")).toContainText("Docked at");
+  await page.evaluate(() => (window as unknown as Hook).__congregation.store.set({ paused: true }));
+
+  // The reach map colours every habitat by the refuelling stops it takes.
+  await page.getByTestId("map-reach").click();
+  await expect(page.getByTestId("map-legend")).toContainText("1 refuelling stop (", { timeout: 20_000 });
+
+  // A habitat two stops away: its panel names the stops and sails via them.
+  await page.evaluate(() => {
+    const g = (
+      window as unknown as { __congregation: Hook["__congregation"] & { reach: { stops: Int8Array } } }
+    ).__congregation;
+    const id = g.reach.stops.findIndex((s) => s === 2);
+    g.store.set({ selected: id });
+  });
+  await expect(page.getByTestId("reach-line")).toContainText("Needs 2 refuelling stops");
+  await page.getByTestId("voyage").click();
+  await expect(page.getByTestId("reach-line")).toContainText("Voyage under way");
+
+  // The navigation computer plans the first leg, sailing first.
+  await page.getByTestId("open-nav").click();
+  await expect(page.getByTestId("nav-mode")).toHaveValue("sail");
+  await expect(page.getByTestId("routes")).toContainText("rendezvous", { timeout: 30_000 });
+  await expect(page.getByTestId("routes")).toContainText("Least propellant");
+  await page.screenshot({ path: "test-results/reach-voyage.png" });
+  expect(errors).toEqual([]);
+});
+
+test("refit yard: rebuild the sunjammer with a bigger sail", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/");
+  await expect(page.getByTestId("ship-status")).toContainText("Docked at");
+  await page.evaluate(() => (window as unknown as Hook).__congregation.store.set({ paused: true }));
+
+  await page.getByTestId("open-refit").click();
+  await expect(page.getByTestId("sail-chart")).toBeVisible();
+  await page.getByTestId("refit-preset").selectOption({ label: "Gossamer clipper" });
+  await expect(page.getByTestId("refit-compare")).toContainText("6.22 mm/s²");
+  // Doubling the sail area raises the push, but by less than double (the sail weighs too).
+  await page.getByTestId("refit-sailArea").fill("800");
+  const ac = await page.getByTestId("refit-compare").innerText();
+  const refitted = Number(/Sail a꜀, full\s+[\d.]+ mm\/s²\s+([\d.]+)/.exec(ac)![1]);
+  expect(refitted).toBeGreaterThan(6.22);
+  expect(refitted).toBeLessThan(2 * 6.22);
+  await page.getByTestId("refit-apply").click();
+  await expect(page.getByTestId("ship-status")).toContainText("Gossamer");
+  const last = await page.evaluate(() => {
+    const ev = (window as unknown as Hook).__congregation.ship.events;
+    return ev[ev.length - 1]!.text;
+  });
+  expect(last).toContain("Refitted as the Gossamer");
+  expect(errors).toEqual([]);
+});

@@ -19,6 +19,8 @@ export interface UiState {
   followShip: boolean;
   /** Bumped when the ship's plan/target/dock state changes so React re-renders. */
   shipVersion: number;
+  /** Bumped when a new reach estimate (game.reach) arrives. */
+  reachVersion: number;
   visibleTypes: Record<HabitatType, boolean>;
   showOrbits: boolean;
   /** Navigation computer panel open. */
@@ -66,6 +68,7 @@ export function createUiStore(): Store<UiState> {
     follow: false,
     followShip: false,
     shipVersion: 0,
+    reachVersion: 0,
     visibleTypes: Object.fromEntries(HABITAT_TYPES.map((t) => [t, true])) as Record<HabitatType, boolean>,
     showOrbits: true,
     navOpen: false,

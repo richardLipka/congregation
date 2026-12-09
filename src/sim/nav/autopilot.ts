@@ -7,27 +7,34 @@ import { propagateKepler } from "../ship/universal";
 import { cross, norm, sub, unit, type Vec3 } from "../ship/vec";
 import { bodyState, type Body } from "./bodies";
 import { solveLambert } from "./lambert";
-import { ionTowards, sailTowards } from "./steering";
+import { ionTowards, matchSail, sailTowards } from "./steering";
 
 /**
- * Propulsion used by the autopilot. Sail-only rendezvous is not offered yet: a sail cannot thrust
- * sunward, and the terminal guidance below needs arbitrary directions to brake (manual sail plans work).
+ * Propulsion used by the autopilot.
+ * - sail: sail first. Rendezvous guidance runs the whole flight, so the wanted acceleration is gentle
+ *   and spread out. The sail gives as much of it as it can (attitude and duty cycle chosen to come
+ *   closest; a sail is throttled by turning it edge-on) and the ion drive only the rest, mostly what
+ *   points sunward, where a sail cannot push. Slower routes, a fraction of the propellant.
+ * - ionSail: impulsive-style transfer guidance with ion burns; the sail adds its push during them.
+ * - ion: the ion drive alone.
  */
-export type PropulsionMode = "ion" | "ionSail";
+export type PropulsionMode = "sail" | "ionSail" | "ion";
 
 export const MODE_LABEL: Record<PropulsionMode, string> = {
-  ion: "Ion",
+  sail: "Sail first",
   ionSail: "Ion + sail",
+  ion: "Ion",
 };
 
 /** Arrival = inside half the docking range with a relative speed the docking clamps can absorb. */
 export const ARRIVE_DISTANCE = DOCK_RANGE / 2;
 export const ARRIVE_SPEED = 100;
 
-export type AutopilotPhase = "departure" | "coast" | "correction" | "braking";
+export type AutopilotPhase = "departure" | "sailing" | "coast" | "correction" | "braking";
 
 export const PHASE_LABEL: Record<AutopilotPhase, string> = {
   departure: "Departure burn",
+  sailing: "Sailing",
   coast: "Coast",
   correction: "Course correction",
   braking: "Braking / rendezvous",
@@ -58,6 +65,9 @@ export interface AutopilotResult {
   missDistance: number;
   relativeSpeed: number;
   propellantUsed: number;
+  /** Velocity change delivered by the sail and by the ion drive over the flight (m/s, ∫|a|dt). */
+  sailDv: number;
+  ionDv: number;
   minSunDistance: number;
   end: ShipState;
   /** Sampled trajectory of the simulated flight (usable as the ship's prediction). */
@@ -68,6 +78,18 @@ const COAST_STEP = 1 * DAY;
 const BURN_STEP = 0.25 * DAY;
 const COAST_THRESHOLD = 5; // m/s of velocity-to-be-gained tolerated while coasting
 const CORRECTION_THRESHOLD = 25; // m/s that triggers a correction burn
+/** Sail first: guidance step (s) and the ion shortfall (share of full thrust) worth firing for. */
+const SAIL_STEP = 0.5 * DAY;
+const SAIL_ION_MIN = 0.05;
+/** Sail first: in the first part of the rendezvous the ion drive only fires for large shortfalls. */
+const ION_LATE = 0.35;
+const ION_LAZY = 0.4;
+/** Sail first: the velocity to be gained is spread over this share of the remaining time (clamped). */
+const SAIL_HORIZON = 0.3;
+const SAIL_HORIZON_MAX = 60 * DAY;
+const SAIL_DEADBAND = 2; // m/s left alone
+/** Sail first: the rendezvous takes at least this share of the flight. */
+const SAIL_BRAKE_SHARE = 0.5;
 
 /**
  * Closed-loop autopilot, simulated ahead of time.
@@ -96,6 +118,9 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
   let id = 1;
   let phase: "transfer" | "terminal" = "transfer";
   let minSun = norm(s.r);
+  let sailDv = 0;
+  let brakeStart = t0;
+  let ionDv = 0;
   let success = false;
   let departed = false;
   let miss: number;
@@ -129,7 +154,7 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
 
     const propellant = s.mass - spec.dryMass;
     const aIon = propellant > 1e-6 ? spec.ion.thrust / s.mass : 0;
-    const sailFace = mode === "ionSail" ? sailTowards(spec, s.r, s.r, s.v, s.mass).along : 0;
+    const sailFace = mode !== "ion" ? sailTowards(spec, s.r, s.r, s.v, s.mass).along : 0;
     const aBrake = aIon + 0.5 * sailFace;
 
     let want: Vec3 = [0, 0, 0];
@@ -142,11 +167,31 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
       const lam = tgo > 0.5 * DAY ? solveLambert(s.r, tgtArr.r, tgo, SUN_GM, refNormal) : null;
       if (!lam) {
         phase = "terminal";
+        brakeStart = s.t;
       } else {
         const vArrRel = norm(sub(tgtArr.v, lam.v2));
-        const tBrake = aBrake > 0 ? (4.5 * vArrRel) / aBrake + DAY : Infinity;
+        // Sail first brakes earlier and more gently, so that the sail can take much of the braking.
+        const tBrake =
+          aBrake > 0
+            ? mode === "sail"
+              ? Math.max((4.5 * vArrRel) / aBrake + DAY, SAIL_BRAKE_SHARE * tof)
+              : (4.5 * vArrRel) / aBrake + DAY
+            : Infinity;
         if (tgo <= tBrake) {
           phase = "terminal";
+          brakeStart = s.t;
+        } else if (mode === "sail") {
+          // Sail first: trim towards the Lambert velocity all the way, the change spread over a horizon
+          // so that the sail can give most of it; the ion drive tops up only a real shortfall.
+          const vg = sub(lam.v1, s.v);
+          const g = norm(vg);
+          departed = true;
+          label = "sailing";
+          if (g > SAIL_DEADBAND) {
+            const H = Math.min(Math.max(SAIL_HORIZON * tgo, 2 * DAY), SAIL_HORIZON_MAX);
+            want = [vg[0] / H, vg[1] / H, vg[2] / H];
+            dt = Math.min(SAIL_STEP, Math.max(0.1 * H, 900));
+          }
         } else {
           const vg = sub(lam.v1, s.v);
           const g = norm(vg);
@@ -184,11 +229,22 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
     const end = Math.min(s.t + dt, tLimit);
     const mini: PlanSegment[] = [];
     let sailAcc: Vec3 = [0, 0, 0];
+    if (wantMag > 1e-9 && mode === "sail") {
+      // Sail first: full sail for the share of the step that gives the wanted push along `want`, then
+      // feathered (a sail is throttled by turning it edge-on).
+      const m = matchSail(spec, want, s.r, s.v, s.mass);
+      if (m.duty > 0.01) {
+        sailAcc = [m.duty * m.accel[0], m.duty * m.accel[1], m.duty * m.accel[2]];
+        sailDv += norm(sailAcc) * (end - start);
+        mini.push({ id: id++, kind: "sail", start, duration: m.duty * (end - start), sail: m.command });
+      }
+    }
     if (wantMag > 1e-9 && mode === "ionSail") {
       const st = sailTowards(spec, want, s.r, s.v, s.mass);
       // Use the sail only where it helps substantially; it cannot be throttled except by feathering.
       if (st.along > 0 && st.along <= wantMag * 1.5) {
         sailAcc = st.accel;
+        sailDv += norm(sailAcc) * (end - start);
         mini.push({ id: id++, kind: "sail", start, duration: end - start, sail: st.command });
       }
     }
@@ -196,7 +252,12 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
       const rem = sub(want, sailAcc);
       const remMag = norm(rem);
       const throttle = Math.min(1, remMag / aIon);
-      if (throttle > 0.02) {
+      // Sail first, early in the rendezvous: the ion drive waits unless the shortfall is large, since
+      // the direction the sail cannot push (sunward) turns as the ship moves and the sail may give it later.
+      const lazy =
+        mode === "sail" && phase === "terminal" && T - s.t > ION_LATE * Math.max(T - brakeStart, DAY);
+      const minThrottle = mode === "sail" ? (lazy ? ION_LAZY : SAIL_ION_MIN) : 0.02;
+      if (throttle > minThrottle) {
         mini.push({
           id: id++,
           kind: "ion",
@@ -204,13 +265,18 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
           duration: end - start,
           ion: ionTowards(rem, throttle, s.r, s.v),
         });
+        ionDv += throttle * aIon * (end - start);
       }
     }
-    if (mini.length === 0) label = phase === "terminal" ? "braking" : "coast";
+    if (mini.length === 0) label = label === "braking" ? "braking" : "coast";
+    else if (label === "sailing" && mini.some((m) => m.kind === "ion")) label = "correction";
     segments.push(...mini);
     pushPhase(label, start, end);
+    s = advance(s, mini, end);
+  }
 
-    s = propagateShip(spec, s, { segments: mini }, end, {
+  function advance(from: ShipState, mini: PlanSegment[], end: number): ShipState {
+    return propagateShip(spec, from, { segments: mini }, end, {
       onSample: (x, k) => {
         if (x.t <= tt[tt.length - 1]!) return;
         tt.push(x.t);
@@ -236,6 +302,8 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
     missDistance: miss,
     relativeSpeed: relSpeed,
     propellantUsed: req.start.mass - s.mass,
+    sailDv,
+    ionDv,
     minSunDistance: minSun,
     end: s,
     trajectory: {

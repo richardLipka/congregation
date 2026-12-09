@@ -27,7 +27,7 @@ Design docs:
 | 1 Orbital system and nav map | First playable: seeded generator (nested orbital lanes, 4 habitat types, exotic lanes, 1-light-hour envelope), exact Kepler ephemeris, 3D map with floating origin, time warp up to 1 yr/s, search, filters, follow, info panel, distance and light-delay ruler                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 2 Ship flight dynamics       | Done: ion drive + solar sail physics, flight plan editor (timed ion/sail segments), predicted trajectory, closest approach to a target, docking paid in propellant, ship status (propellant, Δv, accelerations, signal delay)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Society and history          | Done: 600-year history of the Occupation (cradles, sunjammer colonisation, development, trade, polities with trust and suspicion, alliances and blocs, wars, factions within one sunjammer flight that rise and secede, federations, catastrophes; solar flares, collisions, hydroponic collapses, epidemics spread by sunjammers, cracked baubles and artifacts; railgun food relief between fellow and allied habitats; legends with about 7,000 notable people, heads of state and contested successions, grudges and wars of vengeance, named famines and flares, renamed habitats, decadal records and epithets), six prosperity indices per habitat, markets for 84 goods in seven categories (including ship parts that merchants buy as their rigging wears, and alien bones), political/prosperity/standing/plague map views, chronicle with factions, epidemics, artifacts and timeline and a slider into the past, 1500 merchant sunjammers, player reputation; stored per world, keeps running in play |
-| 3 Navigation computer        | Done: Lambert porkchop plot screened for the ship's propellant and thrust, suggested routes (fastest / balanced / cheapest) each flown in full by a closed-loop ion + sail autopilot, click any cell to simulate it, engage and the ship flies itself and docks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 3 Navigation computer        | Done: Lambert porkchop plot screened for the ship's propellant and thrust, suggested routes (fastest / balanced / cheapest or least propellant) each flown in full by a closed-loop autopilot (sail first, ion + sail, or ion), click any cell to simulate it, engage and the ship flies itself and docks; reach map and voyages through refuelling stops                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Run
 
@@ -46,7 +46,7 @@ Drag to rotate · right-drag to pan · wheel to zoom · click to select · doubl
 **Shift+click** to measure distance and light delay · **Space** to pause · **,** **.** to change warp ·
 **O** for orbit lines · **Home** for the overview · **Esc** to clear the selection · **T** to set the selected
 habitat as navigation target · **N** for the navigation computer · **G** to follow your ship · **H** for
-the chronicle · **M** to cycle the map colours (type, polities, prosperity).
+the chronicle · **M** to cycle the map colours (type, polities, prosperity, standing, plague, reach).
 
 Flying: your ship starts docked. Add ion burns and sail segments in the flight plan panel; the ship departs
 when the first segment starts. The trajectory is coloured by mode (grey coast, gold sail, cyan ion) and
@@ -54,16 +54,30 @@ shows the closest approach to your target. Within 100,000 km of a habitat you ca
 velocity difference in propellant.
 
 Autopilot: set a target (**T**) and open the navigation computer (**N**, which pauses time). The porkchop
-chart shows the impulsive Δv for every departure date and flight time; bright is cheap, hatched is beyond
-your ship. Pick one of the suggested routes (or click a cell to simulate it) and press **Engage**. The ship
-waits docked until departure, flies the route, docks on arrival and pauses the game.
+chart shows, for every departure date and flight time, the propellant a sail-first flight should need (or
+the impulsive Δv for the other drives); bright is cheap, hatched is beyond your ship. A sail cannot push
+sunward, so the cheapest windows sit near the Hohmann flight time (see
+[docs/navigation-sails.md](docs/navigation-sails.md)). Pick one of the suggested routes (or click a cell to simulate it) and press **Engage**. The ship
+waits docked until departure, flies the route, docks on arrival and pauses the game. The drive defaults to
+**Sail first**: the sail does all it can and the ion drive only tops up, so routes are slower but need a
+fraction of the propellant; **Ion + sail** and **Ion** fly faster.
+
+Reach: the **Reach** map colours every habitat by how many refuelling stops your ship needs to get there
+(an estimate). A habitat's panel names the stops; **Sail via stops** targets the first one, and at each
+stop the ship refuels, targets the next and reopens the navigation computer.
+
+Refit: while docked, **⚙ Refit** in the ship panel rebuilds the sunjammer from a design (Starter, Gossamer
+clipper, Bulk hauler, Courier) or from its parts: hull, sail area and film density, tanks, ion thrust and
+specific impulse, power plant. Dry mass follows from the parts, so a bigger sail or drive also weighs
+more; the panel compares the old and new ship and charts sail push against sail area.
 
 ## Layout
 
 ```
 src/sim      pure simulation (no DOM, no three.js, seeded RNG only): constants, Kepler, generator, ephemeris
 src/sim/ship ship physics: ion + sail forces, integrator, flight plans, prediction, docking
-src/sim/nav  navigation: Lambert, sail steering, autopilot guidance, porkchop and route suggestions
+src/sim/nav  navigation: Lambert, sail steering, autopilot guidance, porkchop and route suggestions,
+             reach and refuelling stops
 src/sim/society  history and society: settlement, prosperity, trade, polities, trust/suspicion, wars,
                  incidents, epidemics, railgun relief, factions, artifacts, legends, goods and prices,
                  merchant fleet, player reputation, stored history (snapshots)

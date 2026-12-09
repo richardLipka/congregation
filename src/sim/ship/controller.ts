@@ -50,6 +50,11 @@ export class ShipController {
   coastHorizon = 365 * DAY;
   depleted = false;
   autopilot: AutopilotState | null = null;
+  /**
+   * A voyage with refuelling stops: the habitats still to reach after the current target, in order.
+   * On docking at the target the ship refuels and the next stop becomes the target.
+   */
+  voyage: number[] = [];
   events: ShipEvent[] = [];
   /** Total events ever logged (the list itself keeps only the latest 50). */
   eventCount = 0;
@@ -64,7 +69,7 @@ export class ShipController {
   onDocked: ((id: number, t: number) => void) | null = null;
 
   constructor(
-    readonly spec: ShipSpec,
+    public spec: ShipSpec,
     private readonly eph: Ephemeris,
     dockedAt: number,
     t: number,
@@ -119,8 +124,8 @@ export class ShipController {
     this.autopilot = null;
     const check = this.checkDock(ap.target);
     if (check.ok) {
-      this.dock(ap.target);
       this.log("Arrived and docked at", "arrival", ap.target);
+      this.dock(ap.target);
     } else {
       this.log(
         `Autopilot finished ${(check.distance / 1e3).toFixed(0)} km (${check.reason ?? ""}) from`,
@@ -147,6 +152,8 @@ export class ShipController {
 
   setTarget(id: number | null): void {
     if (this.autopilot && id !== this.autopilot.target) this.disengage();
+    // Picking another target abandons a voyage.
+    if (id !== this.target) this.voyage = [];
     this.target = id;
     this.updateApproach();
     this.version++;
@@ -240,7 +247,42 @@ export class ShipController {
     if (this.target === id) this.target = null;
     this.repredict();
     this.onDocked?.(id, this.state.t);
+    this.continueVoyage();
     return check;
+  }
+
+  /** Plan a voyage through refuelling stops: the first stop becomes the target. */
+  setVoyage(stops: number[]): void {
+    if (stops.length === 0) return;
+    this.setTarget(stops[0]!);
+    this.voyage = stops.slice(1);
+    this.version++;
+  }
+
+  private continueVoyage(): void {
+    if (this.voyage.length === 0) return;
+    this.refuel();
+    const next = this.voyage.shift()!;
+    this.target = next;
+    this.updateApproach();
+    this.log(`Refuelled for the next leg of the voyage (${this.voyage.length + 1} to go):`, "arrival", next);
+  }
+
+  /**
+   * Rebuild the ship to another design while docked (free until the economy exists). Propellant on
+   * board is kept up to the new tanks' capacity; any plan or autopilot is dropped.
+   */
+  refit(spec: ShipSpec): boolean {
+    if (this.dockedAt === null) return false;
+    const propellant = Math.min(this.propellant, spec.propellantCapacity);
+    this.spec = spec;
+    this.plan = { segments: [] };
+    this.autopilot = null;
+    this.state = { ...this.state, mass: spec.dryMass + propellant };
+    this.depleted = propellant <= 0;
+    this.log(`Refitted as the ${spec.name} at`, "info", this.dockedAt);
+    this.repredict();
+    return true;
   }
 
   /** Placeholder until the economy exists (Phase 4): refuel for free while docked. */

@@ -9,6 +9,7 @@ import { fmtAU, fmtG, fmtKm, fmtLight, fmtSci } from "./format";
 import type { UiState } from "./store";
 import { bump } from "./shipActions";
 import { SocietySection } from "./SocietyViews";
+import { ReachLine } from "./ReachViews";
 
 const LANE_LABEL = {
   disc: "Main disc",
@@ -69,6 +70,7 @@ export function HabitatPanel({
         <button onClick={() => store.set({ selected: null, follow: false })}>✕</button>
       </div>
       <DockRow game={game} id={h.id} />
+      <ReachLine game={game} ui={ui} id={h.id} onFocus={onFocus} />
       <SocietySection game={game} id={h.id} onFocus={onFocus} />
 
       <section>

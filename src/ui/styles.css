@@ -635,6 +635,7 @@ button.link:hover {
 }
 .seg {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   margin-bottom: 6px;
 }
@@ -886,4 +887,77 @@ button.link:hover {
 }
 .fortunes .ychart {
   margin: 4px 0 0;
+}
+
+/* Reach of the ship (habitat panel, navigation computer). */
+.reach {
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.reach .stops button.link {
+  padding: 0;
+}
+.reach button[data-testid="voyage"] {
+  margin-left: 4px;
+}
+
+/* Refit yard (ship panel). */
+.refit {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.refit-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 3px;
+  margin: 6px 0;
+}
+.refit-fields label {
+  display: grid;
+  grid-template-columns: 1fr 80px 40px;
+  align-items: center;
+  gap: 6px;
+}
+.refit-fields input {
+  width: 80px;
+}
+.refit-compare td:first-child {
+  color: var(--muted);
+}
+.sail-chart {
+  margin: 6px 0;
+}
+.sail-chart figcaption {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.sail-chart .axis {
+  stroke: #2a3a50;
+}
+.sail-chart .limit {
+  stroke: #6f8299;
+  stroke-dasharray: 3 3;
+}
+.sail-chart .curve {
+  fill: none;
+  stroke: #6aabf1;
+  stroke-width: 2;
+}
+.sail-chart .mark {
+  fill: #6aabf1;
+  stroke: #03050a;
+  stroke-width: 2;
+}
+.sail-chart .cross {
+  stroke: #6f8299;
+}
+.sail-chart .lbl {
+  fill: #6f8299;
+  font-size: 10px;
+}
+.sail-chart .lbl.hv {
+  fill: var(--text);
 }

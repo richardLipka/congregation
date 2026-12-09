@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { Game } from "../game";
+import { RefitPanel } from "./RefitPanel";
 import { PHASE_LABEL } from "../sim/nav/autopilot";
 import { controlAt } from "../sim/ship/plan";
 import { DAY } from "../sim/constants";
@@ -12,6 +14,7 @@ import type { UiState } from "./store";
 
 export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; onFollow: () => void }) {
   useTicker(5);
+  const [refit, setRefit] = useState(false);
   const { ship, world, clock } = game;
   const s = ship.state;
   const spec = ship.spec;
@@ -111,7 +114,18 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
             ⛽ Refuel
           </button>
         )}
+        {ship.dockedAt !== null && (
+          <button
+            className={refit ? "active" : ""}
+            onClick={() => setRefit(!refit)}
+            data-testid="open-refit"
+            title="Change the sail, drive, tanks and hull (free until the economy exists)"
+          >
+            ⚙ Refit
+          </button>
+        )}
       </div>
+      {refit && ship.dockedAt !== null && <RefitPanel game={game} onClose={() => setRefit(false)} />}
     </section>
   );
 }

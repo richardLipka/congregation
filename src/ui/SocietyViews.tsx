@@ -191,17 +191,26 @@ export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
   const s = game.society;
   const ready = historyDone(s);
   const viewYear = ui.mapMode === "polity" ? ui.historyView : null;
-  const coloring = mapColoring(ready ? ui.mapMode : "type", ready ? s : null, [], ui.selected, {
-    viewYear,
-    reputation: game.reputation,
-    t: game.clock.t,
-  });
+  void ui.reachVersion;
+  const coloring = mapColoring(
+    ready || ui.mapMode === "reach" ? ui.mapMode : "type",
+    ready ? s : null,
+    [],
+    ui.selected,
+    {
+      viewYear,
+      reputation: game.reputation,
+      t: game.clock.t,
+      reach: game.reach,
+    },
+  );
   const modes: [MapMode, string][] = [
     ["type", "Type"],
     ["polity", "Polities"],
     ["prosperity", "Prosperity"],
     ["standing", "Standing"],
     ["plague", "Plague"],
+    ["reach", "Reach"],
   ];
   return (
     <section>
@@ -213,7 +222,7 @@ export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
             role="radio"
             aria-checked={ui.mapMode === m}
             className={ui.mapMode === m ? "active" : ""}
-            disabled={m !== "type" && !ready}
+            disabled={m !== "type" && m !== "reach" && !ready}
             onClick={() => game.store.set({ mapMode: m })}
             data-testid={`map-${m}`}
           >
@@ -228,7 +237,7 @@ export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
           <span>prosperous</span>
         </div>
       )}
-      {ui.mapMode !== "type" && ready && (
+      {ui.mapMode !== "type" && (ready || ui.mapMode === "reach") && (
         <ul className="map-legend" data-testid="map-legend">
           {viewYear !== null && (
             <li className="hint">
@@ -239,6 +248,12 @@ export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
             </li>
           )}
           {ui.mapMode === "standing" && <li className="hint">How each polity regards you:</li>}
+          {ui.mapMode === "reach" && (
+            <li className="hint">
+              Where your ship can go, sailing first, and how many refuelling stops it takes (an estimate; the
+              navigation computer flies each leg in full):
+            </li>
+          )}
           {coloring.legend
             .filter((l) => ui.mapMode !== "prosperity" || l.label === "Uninhabited")
             .map((l) => (

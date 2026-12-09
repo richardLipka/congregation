@@ -9,6 +9,7 @@ import { defaultWindow, type Porkchop, type PorkchopRequest, type RouteOption } 
 import { formatDuration } from "../sim/time";
 import { fmtKm } from "./format";
 import { bump } from "./shipActions";
+import { ReachLine } from "./ReachViews";
 import type { UiState } from "./store";
 
 const GRID = 48;
@@ -62,7 +63,7 @@ export function NavComputer({
   const { ship, world, clock } = game;
   void ui.shipVersion;
   const target = ship.target;
-  const [mode, setMode] = useState<PropulsionMode>("ionSail");
+  const [mode, setMode] = useState<PropulsionMode>("sail");
   const [data, setData] = useState<Computed | null>(null);
   const [custom, setCustom] = useState<RouteOption | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -133,23 +134,35 @@ export function NavComputer({
       });
   };
 
-  // Scale: brightest = cheapest solution, darkest = the most the ship can fly (everything beyond is hatched).
+  // What the chart shows: sailing first, the estimated propellant (sail-aware: the sail gives what it
+  // can, the ion drive the sunward parts); otherwise the impulsive Δv. Scale: brightest = cheapest,
+  // darkest = the most the ship can fly (everything beyond is hatched).
   const pc = data?.porkchop;
+  const sailChart = data?.mode === "sail";
+  const metric = pc ? (sailChart ? pc.sailPropellant : pc.dv) : [];
+  const ok = (k: number) =>
+    pc
+      ? sailChart
+        ? pc.sailPropellant[k]! <= pc.req.mass - pc.req.spec.dryMass
+        : pc.feasible[k] === 1
+      : false;
   let lo = 0;
   let hi = 1;
   if (pc) {
     let maxFeasible = -Infinity;
     let maxAll = -Infinity;
     lo = Infinity;
-    pc.dv.forEach((v, k) => {
+    metric.forEach((v, k) => {
       if (!Number.isFinite(v)) return;
       lo = Math.min(lo, v);
       maxAll = Math.max(maxAll, v);
-      if (pc.feasible[k]) maxFeasible = Math.max(maxFeasible, v);
+      if (ok(k)) maxFeasible = Math.max(maxFeasible, v);
     });
     if (!Number.isFinite(lo)) lo = 0;
     hi = Math.max(Number.isFinite(maxFeasible) ? maxFeasible : Math.min(maxAll, lo * 3), lo + 100);
   }
+  const fmtMetric = (v: number) =>
+    sailChart ? `${(v / 1000).toFixed(0)} t` : `${(v / 1000).toFixed(1)} km/s`;
   const allRoutes = [...(data?.routes ?? []), ...(custom ? [custom] : [])];
 
   // Draw the chart.
@@ -186,15 +199,15 @@ export function NavComputer({
     for (let i = 0; i < nD; i++) {
       for (let j = 0; j < nT; j++) {
         const k = i * nT + j;
-        const dv = pc.dv[k]!;
-        if (!Number.isFinite(dv)) continue; // no solution: leave the surface
+        const val = metric[k]!;
+        if (!Number.isFinite(val) || !Number.isFinite(pc.dv[k]!)) continue; // no solution: leave the surface
         const x = ml + i * cw;
         const y = mt + ph - (j + 1) * ch;
-        g.globalAlpha = pc.feasible[k] ? 1 : 0.35;
-        g.fillStyle = ramp((dv - lo) / (hi - lo));
+        g.globalAlpha = ok(k) ? 1 : 0.35;
+        g.fillStyle = ramp((val - lo) / (hi - lo));
         g.fillRect(x, y, cw + 0.5, ch + 0.5);
         g.globalAlpha = 1;
-        if (!pc.feasible[k]) {
+        if (!ok(k)) {
           g.fillStyle = hatch;
           g.fillRect(x, y, cw + 0.5, ch + 0.5);
         }
@@ -255,7 +268,7 @@ export function NavComputer({
       g.strokeText(label, x + 8, y + 3);
       g.fillText(label, x + 8, y + 3);
     });
-  }, [pc, lo, hi, data, custom]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pc, lo, hi, data, custom, sailChart]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cellAt = (e: React.MouseEvent) => {
     if (!pc) return null;
@@ -281,6 +294,7 @@ export function NavComputer({
   let stale: string | null = null;
   if (data && pc) {
     if (data.target !== target) stale = "Target changed";
+    else if (JSON.stringify(pc.req.spec) !== JSON.stringify(ship.spec)) stale = "Ship refitted";
     else if (pc.req.origin.kind === "orbit" && ship.dockedAt === null) stale = "Ship has undocked";
     else if (pc.req.origin.kind === "state") {
       const s = bodyState(pc.req.origin, clock.t);
@@ -333,7 +347,9 @@ export function NavComputer({
           <div className="nav-body">
             <div className="chart">
               <div className="chart-title">
-                Transfer windows: impulsive Δv by departure and flight time
+                {sailChart
+                  ? "Transfer windows: estimated propellant, sailing first"
+                  : "Transfer windows: impulsive Δv by departure and flight time"}
                 {busy && <span className="busy"> · {busy}</span>}
               </div>
               <div className="chart-wrap">
@@ -366,9 +382,15 @@ export function NavComputer({
                           : "no solution"}
                       </b>
                     </div>
-                    <div className={pc.feasible[hv.k] ? "hint" : "warn"}>
+                    {sailChart && Number.isFinite(pc.dv[hv.k]!) && (
+                      <div>
+                        Propellant ≈ <b>{fmtMetric(pc.sailPropellant[hv.k]!)}</b> · sail ≈{" "}
+                        <b>{Math.round(pc.sailShare[hv.k]! * 100)} %</b> of the Δv
+                      </div>
+                    )}
+                    <div className={ok(hv.k) ? "hint" : "warn"}>
                       {Number.isFinite(pc.dv[hv.k]!)
-                        ? pc.feasible[hv.k]
+                        ? ok(hv.k)
                           ? "Within the ship's capability · click to simulate"
                           : "Beyond propellant or thrust · click to try"
                         : ""}
@@ -377,23 +399,27 @@ export function NavComputer({
                 )}
               </div>
               <div className="ramp-legend">
-                <span>{(lo / 1000).toFixed(1)} km/s</span>
+                <span>{fmtMetric(lo)}</span>
                 <i
                   className="ramp"
                   style={{
                     background: `linear-gradient(90deg, ${RAMP.map((_, n) => ramp(n / 6)).join(",")})`,
                   }}
                 />
-                <span>{(hi / 1000).toFixed(1)} km/s (ship limit)</span>
+                <span>{fmtMetric(hi)} (ship limit)</span>
                 <i className="hatch" />
                 <span>beyond the ship</span>
               </div>
             </div>
             <div className="nav-side">
               <p className="hint">
-                Low Δv is bright. The autopilot steers the sail for free thrust, then the ion drive makes up
-                the rest, and finishes with a terminal rendezvous burn. Each route below is flown in full.
+                Sail first: the sail does all it can the whole way and the ion drive only tops up (slower, far
+                less propellant); the chart shows the propellant it should need. A sail cannot push sunward,
+                so the cheapest windows sit near the Hohmann flight time: faster trips need the ion drive for
+                a sunward kick when heading inward and for braking when heading outward. Ion + sail: ion
+                burns, the sail helping. Each route below is flown in full.
               </p>
+              <ReachLine game={game} ui={ui} id={target} />
               {data && <p className="hint">Computed in {data.ms.toFixed(0)} ms.</p>}
               {error && <p className="warn">{error}</p>}
               {stale && (
@@ -415,6 +441,7 @@ export function NavComputer({
                   <th>Arrives</th>
                   <th>Δv (imp.)</th>
                   <th>Propellant</th>
+                  <th title="Share of the velocity change given by the sail">Sail</th>
                   <th>Result</th>
                   <th />
                 </tr>
@@ -422,9 +449,9 @@ export function NavComputer({
               <tbody>
                 {allRoutes.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="hint">
-                      No transfer in this window is within the ship's capability. Refuel, or pick a cell to
-                      try.
+                    <td colSpan={10} className="hint">
+                      No transfer in this window is within the ship's capability. Refuel, sail via refuelling
+                      stops (above), or pick a cell to try.
                     </td>
                   </tr>
                 )}
@@ -443,6 +470,7 @@ export function NavComputer({
                       <td>day {(res.endTime / DAY).toFixed(0)}</td>
                       <td>{(r.impulsiveDv / 1000).toFixed(2)} km/s</td>
                       <td>{(res.propellantUsed / 1000).toFixed(1)} t</td>
+                      <td>{Math.round((100 * res.sailDv) / Math.max(res.sailDv + res.ionDv, 1))} %</td>
                       <td className={res.success ? "" : "warn"}>
                         {res.success
                           ? "✓ rendezvous"

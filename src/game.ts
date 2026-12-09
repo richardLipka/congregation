@@ -6,6 +6,7 @@ import { Reputation } from "./sim/society/reputation";
 import { STARTER_SHIP } from "./sim/ship/spec";
 import { Ephemeris } from "./sim/ephemeris";
 import { generateWorld, type World, type WorldConfig } from "./sim/generator";
+import type { Reach } from "./sim/nav/reach";
 import { createUiStore, type Clock, type Store, type UiState } from "./ui/store";
 
 /** Everything the UI and renderer share: the generated world, its ephemeris, UI state and the clock. */
@@ -24,6 +25,8 @@ export interface Game {
   fleet: Fleet | null;
   /** The player's trust and suspicion with each polity. */
   reputation: Reputation;
+  /** Where the ship can go from here, and through which refuelling stops (computed in the nav worker). */
+  reach: Reach | null;
 }
 
 export function createGame(config: Partial<WorldConfig>): Game {
@@ -53,6 +56,7 @@ export function createGame(config: Partial<WorldConfig>): Game {
     society,
     fleet: null,
     reputation: new Reputation(home),
+    reach: null,
   };
   // Ports of polities that deeply suspect the player refuse docking once the history is known.
   ship.dockGuard = (id, t) => {

@@ -4,6 +4,7 @@ import { simulateAutopilot } from "../sim/nav/autopilot";
 import { bodyState } from "../sim/nav/bodies";
 import { solveLambert } from "../sim/nav/lambert";
 import { computePorkchop, departureState, suggestRoutes } from "../sim/nav/porkchop";
+import { computeReach } from "../sim/nav/reach";
 import { cross, norm, sub, unit } from "../sim/ship/vec";
 import type { NavRequest, NavResponse } from "./protocol";
 
@@ -12,7 +13,10 @@ self.onmessage = (e: MessageEvent<NavRequest>) => {
   const msg = e.data;
   const t0 = performance.now();
   try {
-    if (msg.type === "plan") {
+    if (msg.type === "reach") {
+      const reach = computeReach(msg.req);
+      post({ id: msg.id, type: "reach", reach, ms: performance.now() - t0 });
+    } else if (msg.type === "plan") {
       const porkchop = computePorkchop(msg.req);
       const routes = suggestRoutes(porkchop, msg.mode);
       post({ id: msg.id, type: "plan", porkchop, routes, ms: performance.now() - t0 });

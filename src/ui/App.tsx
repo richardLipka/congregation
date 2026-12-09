@@ -7,6 +7,8 @@ import { HabitatPanel } from "./HabitatPanel";
 import { FlightPlanPanel } from "./FlightPlanPanel";
 import { NavComputer } from "./NavComputer";
 import { NavClient } from "../nav/navClient";
+import { orbitOfState } from "../sim/nav/reach";
+import { DAY } from "../sim/constants";
 import { ChroniclePanel, HistoryOverlay } from "./SocietyViews";
 import type { MapMode } from "../render/societyColors";
 import { ShipInfoPanel } from "./FleetViews";
@@ -28,12 +30,14 @@ export function App({ game }: { game: Game }) {
 
   useArrivalPause(game);
   useHistory(game);
+  useReach(game, nav);
 
   useEffect(() => {
     const m = new NavMap(host.current!, game.world, game.eph, game.store, game.clock, game.ship, () => ({
       society: game.society,
       fleet: game.fleet,
       reputation: game.reputation,
+      reach: game.reach,
     }));
     m.start();
     setMap(m);
@@ -68,7 +72,7 @@ export function App({ game }: { game: Game }) {
       } else if (e.key === "h") {
         game.store.set({ chronicleOpen: !s.chronicleOpen });
       } else if (e.key === "m") {
-        const modes: MapMode[] = ["type", "polity", "prosperity", "standing", "plague"];
+        const modes: MapMode[] = ["type", "polity", "prosperity", "standing", "plague", "reach"];
         game.store.set({ mapMode: modes[(modes.indexOf(s.mapMode) + 1) % modes.length]! });
       } else if (e.key === "o") {
         game.store.set({ showOrbits: !s.showOrbits });
@@ -189,10 +193,62 @@ function useArrivalPause(game: Game): void {
       const s = game.store.get();
       if (fresh.some((e) => e.kind !== "info"))
         game.store.set({ paused: true, warpIndex: Math.min(s.warpIndex, 3) });
+      // A voyage reached a refuelling stop: open the navigation computer on the next leg.
+      if (fresh.some((e) => e.text.startsWith("Refuelled for the next leg")))
+        game.store.set({ navOpen: true });
       game.store.set({ shipVersion: game.store.get().shipVersion + 1 });
     }, 100);
     return () => clearInterval(id);
   }, [game]);
+}
+
+/**
+ * Keeps game.reach current while something shows it (the reach map, the navigation computer or a
+ * habitat panel): recomputed in the nav worker when the ship docks or leaves, its propellant changes,
+ * the ports' welcome changes, or every ten days of flight.
+ */
+function useReach(game: Game, nav: NavClient | null): void {
+  const last = useRef("");
+  useEffect(() => {
+    if (!nav) return;
+    let busy = false;
+    const id = setInterval(() => {
+      const ui = game.store.get();
+      if (busy || !(ui.mapMode === "reach" || ui.navOpen || ui.selected !== null)) return;
+      const { ship, society: s, reputation } = game;
+      const ready = s.year >= s.config.historyYears;
+      const where = ship.dockedAt ?? `flight:${Math.floor(ship.state.t / (10 * DAY))}`;
+      const sp = ship.spec;
+      const key = `${where}|${sp.dryMass}:${sp.propellantCapacity}:${sp.sail.area}:${sp.ion.thrust}:${sp.ion.isp}|${Math.round(ship.propellant / 1000)}|${ready ? `${reputation.version}:${s.year}` : "-"}`;
+      if (key === last.current) return;
+      last.current = key;
+      const n = game.world.habitats.length;
+      const ports = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        if (ready && !reputation.canDock(s, i, game.clock.t)) continue;
+        ports[i] = !ready || s.isSettled(i) ? 2 : 1;
+      }
+      busy = true;
+      nav
+        .request<"reach">({
+          type: "reach",
+          req: {
+            spec: ship.spec,
+            elements: game.world.habitats.map((h) => h.elements),
+            origin: ship.dockedAt ?? orbitOfState(ship.state.r, ship.state.v),
+            propellant: ship.propellant,
+            ports,
+          },
+        })
+        .then((r) => {
+          game.reach = r.reach;
+          game.store.set({ reachVersion: game.store.get().reachVersion + 1 });
+        })
+        .catch(() => (last.current = ""))
+        .finally(() => (busy = false));
+    }, 300);
+    return () => clearInterval(id);
+  }, [game, nav]);
 }
 
 /** Re-render a component at a fixed rate (for values driven by the simulation clock). */

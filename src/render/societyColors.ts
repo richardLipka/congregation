@@ -1,9 +1,24 @@
 import type { HabitatType } from "../sim/habitat";
+import type { Reach } from "../sim/nav/reach";
 import type { Reputation, StandingLabel } from "../sim/society/reputation";
 import type { Society } from "../sim/society/society";
 import { TYPE_COLOR } from "./colors";
 
-export type MapMode = "type" | "polity" | "prosperity" | "standing" | "plague";
+export type MapMode = "type" | "polity" | "prosperity" | "standing" | "plague" | "reach";
+
+/**
+ * Reach map: an ordinal blue ramp, brightest for habitats the ship reaches on the propellant aboard,
+ * darker with each refuelling stop on the way; out of reach is the dark surface grey, and ports that
+ * refuse the ship are muted orange (warning).
+ */
+export const REACH_COLOR = {
+  direct: "#cce3fd",
+  one: "#6aabf1",
+  two: "#2370cd",
+  more: "#1757ac",
+  none: "#2c3542",
+  refused: "#94552f",
+} as const;
 
 /** Plague map: sick (status orange), recovered (muted blue), untouched (grey). */
 export const PLAGUE_COLOR = { sick: "#e76624", immune: "#2a5d96", healthy: "#6b7685" } as const;
@@ -25,6 +40,10 @@ export interface ColoringOptions {
   viewYear?: number | null;
   reputation?: Reputation;
   t?: number;
+  /** Reach estimate for the reach map. */
+  reach?: Reach | null;
+  /** Ports that refuse the ship (reach map). */
+  refused?: (habitat: number) => boolean;
 }
 
 /**
@@ -77,6 +96,39 @@ export function mapColoring(
   selected: number | null,
   opts: ColoringOptions = {},
 ): MapColoring {
+  if (mode === "reach") {
+    const r = opts.reach;
+    const refused = opts.refused ?? (() => false);
+    const count = [0, 0, 0, 0, 0];
+    const colorOf = (i: number) => {
+      if (refused(i)) return REACH_COLOR.refused;
+      const k = r ? r.stops[i]! : -1;
+      return k < 0
+        ? REACH_COLOR.none
+        : k === 0
+          ? REACH_COLOR.direct
+          : k === 1
+            ? REACH_COLOR.one
+            : k === 2
+              ? REACH_COLOR.two
+              : REACH_COLOR.more;
+    };
+    if (r) for (const k of r.stops) count[k < 0 ? 4 : Math.min(k, 3)]!++;
+    const n = (k: number) => (r ? ` (${count[k]})` : "");
+    return {
+      legend: r
+        ? [
+            { label: `On the propellant aboard${n(0)}`, color: REACH_COLOR.direct },
+            { label: `1 refuelling stop${n(1)}`, color: REACH_COLOR.one },
+            { label: `2 stops${n(2)}`, color: REACH_COLOR.two },
+            { label: `3 or more stops${n(3)}`, color: REACH_COLOR.more },
+            { label: `Out of reach${n(4)}`, color: REACH_COLOR.none },
+            { label: "Refuses you", color: REACH_COLOR.refused },
+          ]
+        : [{ label: "Estimating reach…", color: REACH_COLOR.none }],
+      colorOf,
+    };
+  }
   if (mode === "type" || !society) return { legend: [], colorOf: (i) => TYPE_COLOR[types[i]!] };
   const s = society;
 
