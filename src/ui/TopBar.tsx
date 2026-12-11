@@ -40,6 +40,14 @@ export function TopBar({ game, ui, onOverview }: { game: Game; ui: UiState; onOv
       >
         ☰ Chronicle
       </button>
+      <button
+        className={ui.replayOpen ? "active" : ""}
+        onClick={() => store.set(ui.replayOpen ? { replayOpen: false } : { replayOpen: true, paused: true })}
+        title="Replay the recorded history of the Occupation (R)"
+        data-testid="open-replay"
+      >
+        ⏳ Replay
+      </button>
       <button onClick={onOverview} title="Whole system (Home)">
         ◎ Overview
       </button>

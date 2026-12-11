@@ -18,10 +18,14 @@ export type SocietySource = () => {
   fleet: Fleet | null;
   reputation: Reputation;
   reach?: Reach | null;
+  /** Recorded history being replayed (shown while ui.replayOpen). */
+  replay?: HistoryReplay | null;
 };
-import { mapColoring } from "./societyColors";
+import { mapColoring, replayColoring } from "./societyColors";
 import type { Reach } from "../sim/nav/reach";
 import { TrafficLayer } from "./TrafficLayer";
+import { ReplayLayer } from "./ReplayLayer";
+import type { HistoryReplay } from "../hist/replay";
 
 const ORBIT_SEGMENTS = 128;
 const FOCUS_SEGMENTS = 720;
@@ -84,6 +88,7 @@ export class NavMap {
   private readonly shipLayer: ShipLayer | null;
   private frameCount = 0;
   private readonly traffic: TrafficLayer | null;
+  private readonly replayLayer = new ReplayLayer();
   private markerColors: Float32Array | null = null;
   private colorKey = "";
 
@@ -160,6 +165,7 @@ export class NavMap {
     if (this.shipLayer) this.scene.add(this.shipLayer.group);
     this.traffic = source ? new TrafficLayer(eph) : null;
     if (this.traffic) this.scene.add(this.traffic.group);
+    this.scene.add(this.replayLayer.group);
 
     this.bindInput();
     this.resize();
@@ -182,6 +188,7 @@ export class NavMap {
     this.disposers.forEach((d) => d());
     this.shipLayer?.dispose();
     this.traffic?.dispose();
+    this.replayLayer.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labelLayer.remove();
@@ -224,7 +231,11 @@ export class NavMap {
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1);
     this.lastFrame = now;
     const ui = this.store.get();
-    if (!ui.paused) this.clock.t += dt * WARP_LEVELS[ui.warpIndex]!;
+    const src = this.source?.();
+    // Replaying the recorded history: the map shows the replay day; the live game stands still.
+    const rp = ui.replayOpen ? (src?.replay ?? null) : null;
+    if (rp) rp.advance(dt);
+    else if (!ui.paused) this.clock.t += dt * WARP_LEVELS[ui.warpIndex]!;
 
     this.fpsAccum.frames++;
     this.fpsAccum.time += dt;
@@ -233,19 +244,18 @@ export class NavMap {
       this.fpsAccum = { frames: 0, time: 0 };
     }
 
-    this.eph.positionsAt(this.clock.t, this.pos64);
-    if (this.ship) {
+    this.eph.positionsAt(rp ? rp.t : this.clock.t, this.pos64);
+    if (this.ship && !rp) {
       this.ship.advance(this.clock.t);
       if (++this.frameCount % 15 === 0) this.ship.refreshApproach();
     }
-    const src = this.source?.();
     const soc = src?.society;
-    const ready = !!soc && soc.year >= soc.config.historyYears;
+    const ready = !!soc && soc.year >= soc.config.historyYears && !rp;
     if (ready) {
       if (soc.advanceTo(this.clock.t)) soc.applyNames();
       src!.fleet?.advanceTo(this.clock.t);
     }
-    this.updateMarkerColors(ui);
+    this.updateMarkerColors(ui, rp);
     this.updateCameraTarget(ui, now);
     this.updateCamera();
 
@@ -286,16 +296,20 @@ export class NavMap {
       this.renderer.getPixelRatio(),
       ui.showTraffic,
     );
+    this.replayLayer.update(rp, this.target, this.renderer.getPixelRatio(), ui.showTraffic);
     this.updateFocusLine(ui);
     this.updateRingsAndRuler(ui);
-    this.shipLayer?.update(
-      this.target,
-      this.clock.t,
-      this.renderer.getPixelRatio(),
-      this.camera,
-      this.container.clientWidth,
-      this.container.clientHeight,
-    );
+    if (rp) this.shipLayer?.hide();
+    else if (this.shipLayer) this.shipLayer.group.visible = true;
+    if (!rp)
+      this.shipLayer?.update(
+        this.target,
+        this.clock.t,
+        this.renderer.getPixelRatio(),
+        this.camera,
+        this.container.clientWidth,
+        this.container.clientHeight,
+      );
     this.projectToScreen();
     this.renderer.render(this.scene, this.camera);
     this.updateLabels(ui);
@@ -605,7 +619,14 @@ export class NavMap {
   private coloredFrom: Society | null = null;
 
   /** Recolour habitat markers when the map mode, the selection or the society changes. */
-  private updateMarkerColors(ui: UiState): void {
+  private updateMarkerColors(ui: UiState, rp: HistoryReplay | null): void {
+    if (rp) {
+      const key = `replay|${rp.version}|${ui.selected}`;
+      if (key === this.colorKey || !this.markerColors) return;
+      this.colorKey = key;
+      this.applyColoring(replayColoring(rp.owners, (p) => rp.index.polities[p]?.name ?? "?", ui.selected));
+      return;
+    }
     const src = this.source?.();
     const soc = src?.society;
     const ready = !!soc && soc.year >= soc.config.historyYears;
@@ -629,6 +650,11 @@ export class NavMap {
         refused: ready ? (i) => !src!.reputation.canDock(soc, i, this.clock.t) : undefined,
       },
     );
+    this.applyColoring(coloring);
+  }
+
+  private applyColoring(coloring: { colorOf: (habitat: number) => string }): void {
+    if (!this.markerColors) return;
     const c = new THREE.Color();
     const cache = new Map<string, THREE.Color>();
     for (let k = 0; k < this.eph.count; k++) {

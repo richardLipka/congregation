@@ -1,0 +1,552 @@
+# History engine: 800 years of the Occupation, day by day
+
+Design for a new offline simulation that writes the history of the current Occupation. It covers 800
+years at a daily step, with every ship flying a real transfer between real orbits. Leaders with traits
+run their polities. Baubles open on hidden cycles that polities learn over decades, and mining them
+brings wealth, power, plague and disaster. The game replays that history at any speed, jumps between
+epochs, and lets the player start in any year.
+
+This replaces the yearly model of [society-model.md](society-model.md) as the source of the past. That
+model keeps running live play until the new engine's light mode (§13) takes over. Its ideas carry over:
+habitat potentials, goods and prices, factions, legends, reputation.
+
+Decisions taken with the author (December 2026):
+
+| Area | Decision |
+|---|---|
+| Engine | New offline engine in Node, daily step; may run overnight; output in the hundreds of MB, loaded in chunks |
+| Game | Replays the history with speed control and epoch jumps; the player can start in any year |
+| Leaders | Traits, personal goals, opinions and memory; courts with heirs, advisers and plotting rivals |
+| Settlement | A few cradle habitats; colony ships fly real transfers |
+| War | Warships fly real transfers; battles and sieges resolved by a battle model |
+| News | Leaders act on what they know; radio is fast but limited (§7); goods, people and proof go by ship; bone links are instant |
+| Baubles | Hidden schedules of overlapping cycles plus drift; observers narrow each polity's model; pattern maps are secrets |
+| Finds | Exotic materials, ghost tech, forgotten technology, exotic weapons, cloaking, strange plants (food, life-extending drugs, mind-altering), bones for faster-than-light links, AI cores, charts |
+| Dangers | Plagues and blights, trapped crews, eruptions, waking baubles, hostile AIs |
+| Other actors | Faiths and cults, guilds and companies, pirates and outcasts, scholars and pattern-keepers, slave hunters, AI systems of earlier Occupations |
+| Replay | Map at any date, leaders and dynasties, bauble atlas, charts linked to the chronicle |
+
+---
+
+## 1. Scale and budget
+
+| Quantity | Value |
+|---|---|
+| Span | 800 years = 292,200 days |
+| Habitats | 10,000 (default world, seed 13): about 3,400 cylinders, 3,000 rocks, 2,500 swallowers, 1,100 baubles |
+| Ships in flight | peaks of 5,000–20,000 (merchants, colonists, fleets, miners, couriers, pirates) |
+| Voyages over the history | about 2–4 million |
+| Named people | about 200,000–500,000 over the history (leaders, courts, admirals, captains, scholars, prophets, guild masters, pirate and hunter chiefs, miners of note) |
+| Run time | target 2–8 h on a desktop (worker threads); hard limit one night |
+| Output | target ≤ 500 MB for what is deployed (GitHub Pages: 1 GB per site, 100 MB per file); the full run may keep more locally |
+
+The daily step does not mean daily work for everything. Most of the state changes on its own cadence,
+and the daily loop only touches what is due (§3). Per simulated day the budget is about 0.1 s
+(8 h ÷ 292,200 days).
+
+Because the light time across the system is at most about an hour, light lag does not matter at a daily
+step. What does matter is who can hear what, and what must travel by ship (§7).
+
+## 2. Architecture
+
+```
+src/hist/              the engine: pure TypeScript, no DOM; runs in Node (offline) and in a worker (light mode)
+  clock.ts             day counter, calendar (Occupation year/day), event queue (binary heap by day)
+  state.ts             the world state: typed arrays per habitat, tables of polities, people, ships…
+  physics/             ephemeris (reuses src/sim/ephemeris), transfer service (Lambert + sail budget), conics
+  habitat/             demography, economy, goods, plague (SEIR), blights
+  people/              people, traits, opinions, memories, courts, succession, aging
+  polity/              government, laws, council decisions, diplomacy, war
+  ships/               voyages: plan, depart, arrive, intercept, lose
+  baubles/             hidden cycles, observation, belief models, expeditions, deposits, finds, dangers
+  actors/              faiths, guilds, scholars, pirates, slave hunters, AI systems
+  info/                knowledge stores, radio, couriers, bone links
+  record/              output writers: keyframes, layers, voyages, events, people, beliefs
+tools/history.mjs      offline runner: seed, years, worker pool, progress, health report (§12)
+public/history/<world>/ output chunks the game loads (§11)
+src/ui/replay/         replay mode: timeline, speed, epoch jumps, dynasty, atlas and chart views
+```
+
+The engine is deterministic. One seed gives one history, whatever the number of worker threads. Every
+random draw comes from a seeded stream keyed by (system, entity, day). Results from workers are merged
+in request order, never in completion order.
+
+Parallel work goes to a pool of worker threads, using only pure functions of a frozen input. That covers
+transfer planning, the monthly habitat economy (one shard of habitats per worker) and belief updates.
+Decisions, diplomacy and events stay on the main thread, in a fixed order.
+
+## 3. The daily loop
+
+Each day:
+
+1. **Pop due events** from the queue in (day, priority, sequence) order: arrivals, departures, bauble
+   openings and closings, battles, births and deaths, news deliveries, scheduled decisions.
+2. **Habitats due this day**: each habitat updates monthly, staggered by `id mod 30` so the load is even.
+   The update covers demography, production, consumption, prices, unrest, faith shares and guild
+   holdings.
+3. **Epidemics and blights**: a daily SEIR step, only for habitats with an active outbreak (§9.4).
+4. **Councils due this day**: each polity holds a council monthly, staggered, plus at once when urgent
+   news arrives. This is where its leader decides (§5).
+5. **Other actors due this day**, on monthly cadences: guilds, faiths, scholars, pirates, hunters, AIs.
+6. **Ships**: nothing to do between events. Positions are analytic along stored conics (§4).
+7. **Records**: monthly map layers, event rows as they happen, a yearly keyframe (§11).
+
+Yearly work runs on the first day of the year: aging and health of people, records and statistics, and
+the slow drift of bauble cycles.
+
+## 4. Physics: ships and transfers
+
+Every voyage is a real transfer between two moving bodies:
+
+- **Planning**: the transfer service searches departure date × flight time on a coarse grid (about 16 × 12
+  cells around the reach estimate's window), solving Lambert for each cell. It costs each cell with the
+  sail budget of `sailBudget.ts`, for the ship's design and drive policy (sail first for merchants and
+  colonists, ion + sail for fleets and couriers). It picks by the actor's priority: cheapest, fastest or
+  balanced. About 200 Lambert solutions per plan, a few milliseconds.
+- **Flight record**: departure day, arrival day, the transfer conic (Keplerian elements of the coast
+  arc), Δv, propellant and sail share. Between events the ship is on that conic, so its position at any
+  instant is analytic. The replay draws traffic from these records without integrating anything.
+- **Finite burns**: the departure and arrival arcs (the sail-first spreading of §4 of
+  [navigation-sails.md](navigation-sails.md)) are represented by their duration, not integrated. Full
+  low-thrust guidance (`autopilot.ts`) stays reserved for the player's ship. A sample of history voyages is
+  flown with it in the health report to check that the planner's estimates hold.
+- **Reach**: `reach.ts` gives every actor its graph of reachable ports and refuelling stops. It is
+  recomputed when a fleet's design or a port's status changes, and cached per design class.
+- **Ship designs**: from `ShipDesign` (hull, sail area and film, power plant, tanks). Exotic materials
+  and forgotten technology improve the film density, the specific power and the specific impulse, so
+  better tech literally reaches further.
+- **Interception**: possible only against a known trajectory (a detected fleet, a predictable merchant,
+  a bauble expedition whose window is known). The interceptor plans a Lambert transfer to the target's
+  conic at a chosen point, so pirates hunt along lanes and timed routes, and cloaked ships cannot be
+  hunted.
+
+## 5. People and leaders
+
+### 5.1 People
+
+Only notable people are individuals: rulers and their courts, heirs, admirals, captains of note,
+scholars, prophets, guild masters, pirate and hunter chiefs, AI speakers, and miners who survived
+something. Everyone else is a habitat's population, in age cohorts.
+
+A person has:
+
+| Field | Notes |
+|---|---|
+| Identity | name, birth day and habitat, family (parents, spouse, children), dynasty, faith |
+| Age and health | yearly mortality by age; illness from epidemics; life-extending drugs (§9.3) slow aging and bring dependence |
+| Skills | diplomacy, martial, stewardship, intrigue, learning (0–20), grown by roles and education |
+| Traits | 3–5 from the catalogue below, some inherited, some acquired by events (scarred, zealot, drug-bound) |
+| Goals | 1–3 active goals (§5.3) |
+| Opinions | of other people, −100…100: base from traits and faith, plus memories that decay |
+| Memories | typed records ("killed my brother", "saved my habitat", "broke a treaty") with weight and half-life; grudges are memories with long half-lives |
+| Office | ruler, heir, chancellor, admiral, spymaster, pattern-keeper, high priest, guild master, captain… |
+| Knowledge | what they know, as references into their polity's knowledge store plus private secrets (§7) |
+
+### 5.2 Traits
+
+About 24 traits in opposed pairs and singles, each a set of weights on decision considerations (§5.4):
+
+| Trait | Leans toward |
+|---|---|
+| Ambitious / Content | expansion, office-seeking; keeping what is held |
+| Bold / Cautious | war and risky expeditions; defence, observation before mining |
+| Cruel / Merciful | sacking, purges, slavery; amnesty, relief |
+| Honourable / Treacherous | keeping treaties; breaking them when it pays |
+| Greedy / Generous | taxes, monopolies, mining; relief, gifts, alliances |
+| Zealous / Cynical | faith goals, holy wars, bans; pragmatism |
+| Curious / Traditional | scholars, forgotten tech, baubles; old laws, suspicion of novelty |
+| Paranoid / Trusting | spies, purges, distrust of news; open diplomacy |
+| Wrathful / Patient | vengeance wars on grudges; waiting for windows |
+| Charismatic | stronger opinions and recruitment |
+| Sickly / Robust | health |
+| Scarred (acquired) | after battle or disaster: Bold or Cautious drift |
+| Drug-bound (acquired) | life extension at a price: needs supply, may wage war for it |
+| Bone-touched (acquired) | after long bone use: visions, faith drift, sometimes madness |
+
+### 5.3 Goals
+
+A leader keeps 1–3 goals, chosen at accession and when circumstances change. The choice is weighted by
+traits and the state of the polity:
+
+- **Conquer** a named habitat or polity (Ambitious, Wrathful; grudges).
+- **Secure** borders, a lane, a supply (Cautious).
+- **Enrich**: a monopoly, a mining concession, a trade route (Greedy).
+- **Master a bauble**: map its cycle, then mine it (Curious, Greedy).
+- **Avenge** a grudge (Wrathful).
+- **Spread the faith**, or **purge** a heresy (Zealous).
+- **Found a dynasty**: secure an heir and win legitimacy (most rulers).
+- **Prolong life**: secure the life-extending drug (old or Drug-bound rulers).
+- **Abolish slavery**, or **profit from it** (Merciful; Cruel and Greedy).
+- **Unite** a bloc (Charismatic, Ambitious).
+
+### 5.4 Decisions
+
+At each council the ruler, advised by the court, chooses at most one or two major actions and any number
+of minor ones from a catalogue. Each action has:
+
+- **Preconditions**: what the polity knows, its resources, its laws.
+- **Value terms**: expected gain in wealth, security, legitimacy, faith, knowledge and goal progress,
+  each estimated from the polity's knowledge, not the true state.
+- **Risk terms**: losses, war risk, plague risk, the variance of the outcome.
+
+Utility = Σ value·w_value(traits, goals) − Σ risk·w_risk(Bold/Cautious) + opinion terms (toward the
+target's leader) + adviser influence (each adviser pushes their own preference in proportion to the
+ruler's opinion of them and their skill). The choice is a softmax over utilities, with a temperature
+that is low for Cautious rulers and high for Bold or mad ones. That gives characterful, not optimal,
+play.
+
+Action catalogue (major actions, which start long processes):
+
+| Group | Actions |
+|---|---|
+| Expansion | send colonists; claim a habitat; buy a habitat; vassalise |
+| Diplomacy | propose alliance, truce, marriage, trade pact, non-aggression; demand tribute; insult; break a treaty |
+| War | mobilise; strike (plan a fleet transfer, §6); blockade; sue for peace; hire pirates (letters of marque) |
+| Baubles | post observers; buy, steal or trade a pattern map; license or ban mining; send an expedition (§8) |
+| Economy | raise or lower taxes; grant a monopoly to a guild; borrow from a guild; build ships; railgun relief |
+| Faith | adopt or reform a faith; declare a holy war; persecute; tolerate |
+| Knowledge | fund an academy; commission research on a forgotten tech; burn knowledge |
+| Interior | appoint, dismiss, purge; designate an heir; reform the government; make or end slavery |
+| Intrigue | spy on, sabotage or assassinate; incite a faction; bribe |
+
+### 5.5 Courts, succession and plots
+
+- Each polity has a court: ruler, heir(s), spouse, chancellor, admiral, spymaster, high priest and
+  pattern-keeper, plus favourites.
+- **Succession** follows the government type: heredity (primogeniture or chosen heir), election by
+  council, appointment by a guild board or a faith's synod, or an AI's choice. Weak claims and disliked
+  heirs lead to contested successions, regencies and civil wars (the existing faction model, with
+  people).
+- **Plots**: courtiers with low opinion of the ruler, high intrigue and ambition form plots: coups,
+  assassinations, secession. Spymasters may discover them, depending on intrigue and paranoia.
+
+### 5.6 Polities and governments
+
+Government types: dynastic monarchy, council republic, theocracy, company state (ruled by a guild), pirate
+confederacy, AI-steward polity. The type changes how succession works, who advises, and which actions are
+available.
+
+Laws are switches set by decisions: bauble policy (open, licensed, forbidden), slavery (forbidden,
+tolerated, practised), drug policy, bone use, faith tolerance and conscription. They change unrest,
+legitimacy, faith relations and the economy.
+
+## 6. War
+
+- **Forces**: warships are ships, built from designs at shipyards (industry), crewed from the
+  population, and led by admirals (people). A fleet is a group of ships travelling together on one
+  transfer.
+- **Strike**: a war council picks a target and a window. The transfer service plans the fleet's voyage,
+  so a strike against a far habitat takes months and must wait for its window.
+- **Detection**: a departing fleet's drive plumes are seen by every habitat within sensor range
+  (a function of its tech) at once, which reaches the polities by radio (§7). The target may mobilise,
+  ask allies or prepare an interception. Cloaked fleets (§9.3) are seen only on arrival.
+- **Interception**: a defender can plan a transfer to meet the attacking fleet's conic before it
+  arrives. If it reaches the meeting point in time, a battle happens there.
+- **Battle model**: a Lanchester square law on effective strength. Effective strength = ships ×
+  firepower × tech multiplier × admiral factor (martial, Bold/Cautious, Scarred) × surprise (cloaked or
+  undetected) × supply. Battles last one or a few days and can end in a retreat with partial losses.
+  Exotic weapons raise firepower sharply and cause scandal. Each battle is recorded: who, where, ships
+  lost, admirals killed or made famous.
+- **Siege**: an attacker at a habitat blockades it. Trade stops and railgun relief may be intercepted.
+  The habitat holds out by food stores, morale and garrison. Surrender, storming or relief by an allied
+  fleet ends the siege. Captured habitats change owner, and may be sacked, enslaved (slave-hunting
+  polities) or purged, depending on the victor's traits.
+- **Ends of war**: peace terms (habitats, tribute, a pattern map, a relic, a marriage), truces, and
+  vassalage. Memories and grudges are written to everyone involved.
+
+## 7. Information
+
+Each polity, guild, faith and pirate band has a **knowledge store**: facts with the day learned, the
+source and a confidence. Leaders decide on their store, never on the true state.
+
+| Channel | Speed | What it carries | Limits |
+|---|---|---|---|
+| Radio | the same day (light time ≤ about 1 hour) | news, prices, announcements, sightings | only between habitats with long-range transmitters (a tech level); open to anyone listening, so no secrets; claims are unverified (confidence < 1) |
+| Ship | the voyage time | goods, people, proof, secrets, pattern maps, artifacts, envoys | can be intercepted, lost, delayed; couriers are fast small ships on ion transfers |
+| Bone link | instant | anything, privately | needs a matched pair of bones (§9.3) and bone readers at both ends; rare and valuable; bones can be stolen, lost or go silent |
+
+Consequences:
+
+- Small or poor habitats hear the system only through passing ships.
+- Secrets (bauble pattern maps, plots, military plans, forgotten tech) spread only by ship or bone, and
+  by theft.
+- Radio rumours can be false. Pirates and spymasters plant them, and Paranoid rulers discount them.
+- Wars can start, or fail to end, on outdated or false news.
+
+## 8. Baubles
+
+### 8.1 Hidden cycles
+
+Each bauble's field opens on a hidden schedule. It has 2–4 cycles with periods P_k (from 30 days to 40
+years, log-uniform), phases φ_k and weights w_k. Its openness is
+
+  s(t) = Σ w_k · cos(2π t / P_k(t) + φ_k),
+
+and it is open while s(t) > θ. Each period drifts slowly (dP_k/dt, up to a few per cent per century), and
+rare **stutters** shift a phase. The result is openings that look regular for a while, then wander.
+Typical openings last days to weeks, and the gaps between them range from months to decades. A few
+baubles hardly ever open.
+
+Each bauble also has hidden **depths**: deposits in layers (§9), each with a yield table, a depletion
+rate and a danger profile. Deeper layers are reached only by repeated expeditions during long openings.
+
+### 8.2 Observation
+
+A polity learns a bauble's schedule only by watching it. An observer is a crewed post: a ship on station,
+or a habitat close enough (within a sensor range that grows with tech). Each day under observation adds
+whether the field was open or closed to the observer's record. Observers cost upkeep, and can be driven
+off by pirates or rivals.
+
+Scholars (§10) can also infer from old records, which are found in ruins, bought or stolen.
+
+### 8.3 Belief models
+
+Each polity (and each academy) that observes a bauble holds a **belief**: a particle set of about 64
+candidate schedules (periods, phases, weights, threshold). Each observed interval reweights the particles
+by how well they explain it. Resampling with small jitter keeps the set alive. From the belief come:
+
+- the **predicted next openings**, as windows with a probability;
+- a **confidence** that grows with the number of openings seen and shrinks with drift and stutters.
+
+A belief is a pattern map. It is stored in the knowledge store and can be traded, sold, stolen, inherited,
+captured or burned. The bauble atlas in the replay shows the true schedule against each holder's belief
+over time.
+
+Cost: about 1,100 baubles × a few interested polities × 64 particles, updated only when an observation
+interval ends, so it is cheap.
+
+### 8.4 Expeditions
+
+A mining expedition is a voyage planned to arrive just before a predicted opening and leave before the
+predicted closing. Its outcome depends on how good the belief was:
+
+- **Arrives in time**: mining for the open days at the depth reached; yields drawn from the layer's table.
+- **Early**: waits on station (upkeep, exposure to pirates).
+- **Late, or misses**: wasted voyage; sometimes enters as the field closes and is **trapped**. Trapped
+  crews may be found alive at a later opening, which makes a legend and gives them a trait.
+- **Dangers** may strike while inside (§9.5).
+
+Expeditions may be sent by polities, guilds (licensed or not), faiths (pilgrimages) and pirates. Forced
+labour from slave hunters raises yields and casualties alike.
+
+## 9. Finds and dangers
+
+### 9.1 How finds work
+
+Each find has a category, a rarity, an effect, a holder and a story. Common finds are counted as stock;
+rare ones are individual items with names (the existing artifact model, extended).
+
+### 9.2 Effects on a polity
+
+Finds change a polity's state through effects with durations: industry, wealth, ship tech (sail film,
+specific power, specific impulse), firepower, detection or stealth, health, lifespan, faith, legitimacy
+and knowledge. Monopolies on a find (a drug, bones) become trade goods, guild charters and reasons for
+war.
+
+### 9.3 Catalogue
+
+| Category | Examples | Effect | Social consequences |
+|---|---|---|---|
+| Exotic materials | lattice crystal, phantom weave, null-film | better sails (lower film density), drives (Isp), hulls; industry and wealth | mining rushes, guild monopolies |
+| Ghost tech | named devices: a weather heart, a mend-engine, a singing lens | a lasting edge in one field for its holder | coveted; wars and thefts for it; legends |
+| Forgotten technology | inscriptions, schematics, a sealed library | unlocks a technology once scholars decode it (years); spreads by theft, trade and teaching | scholars gain power; burnings by Traditional or Zealous rulers |
+| Exotic weapons | a spine lance, a gravity sling, a quiet plague-seed | large firepower multiplier, or a weapon of terror | scandal: trust collapses with neighbours; arms races; bans by faiths |
+| Cloaking | veil cloth, a shadow hull | fleets and ships undetected (§6, §7) | surprise attacks, smuggling, pirate golden ages |
+| Strange plants: food | glass wheat, void moss | farming boost, famine relief | spreads by trade; may carry a blight (§9.5) |
+| Strange plants: drugs | the long leaf (slows aging), dream resin | the long leaf adds decades to life, with dependence; dream resin feeds cults | ageing rulers, gerontocracies, wars over supply, addiction |
+| Bones | matched bones | instant private link between two holders (§7) | bone-reader guilds, espionage, faith doctrines for and against |
+| AI cores | dormant minds of an earlier Occupation | may wake (§10.6) | AI stewards, cults, catastrophes |
+| Charts and records | an earlier Occupation's bauble records | a head start on another bauble's belief | scholars, theft |
+
+### 9.4 Plague
+
+Some layers carry a pathogen reservoir. Miners may bring it home, so plague starts where expeditions
+return. It spreads along real ship traffic: every arriving ship from an infected habitat may carry it,
+with a probability from the outbreak's prevalence and the voyage length against the incubation time.
+
+Each outbreak has a daily SEIR model per habitat: its own incubation, contagiousness and lethality,
+partial immunity afterwards, and mutation on long chains. Responses are decisions: quarantine (stops
+trade, angers people), physicians (learning), faith rites, blame (persecuting miners, a faith or a
+neighbour, which creates grudges). The long leaf can make a disease worse or better (a hidden property
+found by scholars).
+
+### 9.5 Other dangers
+
+| Danger | What happens |
+|---|---|
+| Blight | spores on plants or crews ruin farms in the habitat and its trade partners; famine follows |
+| Trapped crew | the field closes on an expedition (§8.4) |
+| Eruption | an opening ejects matter and destroys ships on station |
+| Waking | rarely, a bauble flares for days: nearby habitats damaged, the bauble's schedule changes |
+| Hostile AI | an AI core wakes with goals of its own (§10.6) |
+| Cursed find | an artifact that brings bad luck: a legend that steers decisions, with hidden real effects (radiation, mind drift) |
+
+## 10. Other actors
+
+All actors use the same people, decisions (§5.4, with their own action catalogues), knowledge stores and
+ships.
+
+### 10.1 Faiths and cults
+
+- **Doctrines**: a few switches that leaders and laws react to. Are baubles sacred, to be left alone, or
+  gifts to be mined? Are bones holy or damned? The doctrines also cover AIs (gods, demons or tools),
+  slavery, the long leaf, and tolerance of other faiths.
+- Each habitat has faith shares. They spread through contact and missionaries, and by conversion of
+  rulers, which can change a polity's official faith.
+- Events: schisms over doctrine, prophets (people with Charismatic and Zealous traits), holy wars,
+  pilgrimages to baubles, inquisitions and persecutions.
+- Bauble cults grow around frequently opening baubles and around dream resin.
+
+### 10.2 Guilds and companies
+
+- Mining consortia, shipping houses, bone-reader guilds, shipyards and drug cartels.
+- They own ships, hold charters (monopolies granted by polities), lend money, hire mercenaries and
+  pirates, and buy pattern maps.
+- They can grow into company states and run habitats. Debt can make them kingmakers.
+
+### 10.3 Pirates and outcasts
+
+- Bases on fringe rocks, out-of-plane lanes and abandoned habitats. They are made up of exiles, deserters,
+  fugitives from slavers and failed factions.
+- They intercept along predictable trajectories (§4): merchants on known lanes, expeditions to known
+  windows. They also raid weak habitats and sell loot to guilds.
+- They can be hired by polities (letters of marque), hunted down, or turned into pirate confederacies.
+
+### 10.4 Scholars and pattern-keepers
+
+- Academies at rich habitats, funded by rulers or guilds. They hold bauble belief records, decode
+  forgotten technology and train physicians and bone readers.
+- They sell or trade knowledge, are robbed by spies, and are burned by Traditional or Zealous rulers.
+  Their archives make some beliefs better than any polity's.
+
+### 10.5 Slave hunters
+
+- Bands and some polities raid weakly defended habitats, capture people and sell them as forced labour,
+  mostly to bauble mines and shipyards. Forced labour means high yields and high deaths.
+- They provoke abolitionist faiths, wars of liberation, refugees who join pirates or found habitats, and
+  long grudges between peoples.
+- The topic is handled in the register of the setting: as a cruelty that the chronicle records, never as
+  a mechanic to be enjoyed.
+
+### 10.6 AI systems of earlier Occupations
+
+- Found as dormant cores in baubles and ruins. A few dozen exist over a history.
+- When woken (mining, scholars, accident), an AI has alien goals (preserve a bauble, rebuild a lost
+  network, study humans, sleep again) and a temper (benign, indifferent, hostile).
+- AIs can bargain (technology for service), steward a habitat or polity, be worshipped (a faith),
+  sabotage, spread machine plague, or be destroyed or re-sealed at a great cost.
+- An AI is an actor with a "person" record (speaker, goals, memory) and unusual traits (patient beyond
+  measure, literal-minded).
+
+## 11. Output
+
+Everything is written in chunks the game loads on demand: per decade for layers and events, per year
+for keyframes. The files are binary (typed arrays, gzip), with JSON indexes.
+
+| Stream | Content | Estimated size |
+|---|---|---|
+| Keyframes | the full state the live game needs (habitats, polities, people alive, ships in flight, knowledge, beliefs, RNG) on 1 January of every 5th year | 160 × about 1–2 MB |
+| Map layers | monthly per habitat: owner, population, prosperity, faith, plague state | about 10 KB per month gzipped, about 100 MB |
+| Voyages | one record per voyage: actor, kind, departure and arrival days, transfer conic, cargo or force | 2–4 M × about 48 B, about 150 MB |
+| Events | structured rows (day, kind, actors, place, values) with text templates | about 50 MB |
+| People | all named people: identity, family, traits, offices, key memories, life events | about 50 MB |
+| Beliefs | belief snapshots per holder and bauble at each change: predicted windows and confidence | about 20 MB |
+| Statistics | per polity, faith and guild series (monthly) for charts | about 20 MB |
+
+That adds up to roughly 400–600 MB. To stay under the deploy budget, the deployed set may thin the
+monthly layers to quarterly, or keyframes to every 10 years, and keep the rest local. Starting in a year
+between keyframes loads the keyframe before it and runs the engine forward to the start date (§13).
+
+## 12. The runner and the health report
+
+`npm run history -- --seed 13 --years 800` runs the history with a worker pool. It prints progress (year,
+days per second, ships in flight, people alive), writes the chunks, and ends with a **health report**
+that checks the history makes sense:
+
+- Population curve, number of polities and largest polity share over time. There should be no single
+  polity owning everything for centuries, and no total collapse unless that is chosen as a seed's fate.
+- Wars per century, their length and casualties.
+- Baubles: share ever observed, mapped (confidence > 0.8), mined; mean belief error; trapped crews.
+- Plagues: outbreaks per century, their reach and deaths. Finds by category and their holders.
+- Reigns: lengths, share ending in coup, war or old age. Effect of the long leaf on reign lengths.
+- Actors: faiths, guilds, pirate bands and AIs over time.
+- Physics: a sample of voyages flown with the full autopilot against their planned Δv and times.
+
+Each metric has a target band (to be tuned), so a change to the rules can be judged at a glance, and a
+short run (100 years, 3,000 habitats) can check it in minutes.
+
+## 13. In the game
+
+- **Replay mode**: a timeline across 800 years with play, pause and speed (from a day per second to a
+  decade per second), and jumps to named epochs (wars, plagues, reigns, golden ages, generated from the
+  events). The map shows habitats on their real orbits at the chosen date, coloured by owner, faith,
+  prosperity or plague, with ships drawn from voyage records.
+- **Views**:
+  - a leader and dynasty browser (family trees, traits, decisions with their reasons, rivalries);
+  - the bauble atlas (true schedule against each holder's belief, expeditions, yields, disasters);
+  - charts linked to the chronicle (clicking a spike opens the events).
+- **Start in any year**: the player picks a date; the game loads the nearest earlier keyframe and runs
+  the engine forward in a worker to that day (at most 5 years, so the light mode must manage about 5
+  years in a minute). From there the world continues live.
+- **Light mode**: the same engine with reduced detail for live play: habitats update monthly in shards,
+  far voyages are pre-planned, and decisions run at the same cadence. The goal is real time at the game's
+  higher warps. If it cannot keep up, the yearly society model stays the live engine at first and is
+  initialised from the keyframe.
+
+## 14. Build order
+
+Each milestone ends with a run that produces a history and a replay to look at.
+
+1. **Skeleton and replay**: clock, event queue, transfer service, voyages on conics. Cradles send colony
+   ships; habitats are settled when ships arrive. Writer for voyages and layers; a replay mode with
+   timeline, speed and epoch jumps. *Check: settlement spreads along reachable orbits and windows.*
+2. **Habitats and polities**: port demography, economy, goods and trade from the society model to the
+   monthly cadence. Merchant voyages on real transfers. Polities form and capture habitats (simple rules
+   for now). *Check: the map at year 200 looks plausible; trade follows windows.*
+3. **People and leaders**: people, traits, goals, opinions and memories, courts, succession, councils
+   with utility decisions; diplomacy. *Check: reigns, successions and alliances in the report and the
+   dynasty browser.*
+4. **War**: fleets, detection, interception, battles, sieges, peace terms. *Check: wars per century and
+   their geography.*
+5. **Information**: knowledge stores, radio limits, ships and couriers, false rumours. *Check: decisions
+   made on stale or false news appear in the chronicle.*
+6. **Baubles**: hidden cycles, observers, belief particles, pattern maps as assets, expeditions, deposits,
+   finds, dangers, plague SEIR along traffic, blights. *Check: the bauble atlas; mapping takes decades;
+   mining changes polities; plagues start at mines.*
+7. **Other actors**: faiths, guilds, scholars, pirates, slave hunters, AIs. *Check: each shows up in the
+   report and the chronicle with plausible frequency.*
+8. **Game integration**: keyframes, start in any year, light mode, the views of §13.
+9. **Tuning and long runs**: full 800-year runs at 10,000 habitats, health targets, performance (worker
+   pool, profiling), deploy budget.
+
+Milestones 1–3 give a playable "history viewer" on their own. Each later milestone adds a system to it.
+
+**Status.** Milestone 1 is implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`):
+
+- **Clock and queue:** a daily clock with an event queue (binary heap by day, then scheduling order).
+- **Transfers:** a transfer service searching 12 departure dates × 10 flight times of Lambert transfers,
+  each costed with the sail-first budget.
+- **Settlement:** five cradles land on day 0. Habitats grow logistically and send colony ships to one of
+  the three cheapest free habitats nearby (48 precomputed neighbours by estimated Δv), or anywhere when
+  none is free nearby. Settlement happens when a ship arrives. Colonies more than 3.5 km/s from their
+  capital may found a polity of their own.
+- **Recording:** voyages with their transfer conics, an ownership log, yearly populations, events and
+  yearly statistics, written as `index.json` and `history.bin`.
+- **Replay:** a timeline, speeds, epoch jumps, polity colours on the replay day and ships drawn on their
+  conics.
+
+The default world runs 800 years in a few minutes. Settlement still lacks an economy (milestone 2), so
+its pace is tuned by growth and colonising rates alone.
+
+## 15. Open questions
+
+To settle when their milestone comes:
+
+- **Calendar**: are Occupation years counted from the arrival of the cradles (year 0) so that play in
+  "year 800" matches the chronicle, and does the existing 600-year default move to 800?
+- **Earlier Occupations**: how much of them should be known (names, eras, why they ended), since AIs,
+  ruins and charts come from them?
+- **Tone limits**: how explicit should cruelty (sacks, slavery, plague deaths) be in the chronicle text?
+- **The player's standing**: when the player starts in a year, do they get a pre-made identity (a captain
+  with a history of their own) or start unknown?
+- **Seeds**: should more than one default world ship a full history, given the size?

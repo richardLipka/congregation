@@ -18,6 +18,11 @@ Design docs:
   (notable people, succession, grudges, famines, renamed habitats, decadal records, epithets)
 - [What Dwarf Fortress's world generation can teach us](docs/dwarf-fortress-analysis.md): published
   techniques and prioritized suggestions for the simulation and each habitat's history
+- [Sails, directions and ship design](docs/navigation-sails.md): where the sail helps, how sail size
+  changes the push, ship designs
+- [History engine design](docs/history-engine-design.md): the planned offline engine for 800 years of
+  the Occupation at a daily step: leaders with traits, wars on real transfers, baubles with hidden
+  opening cycles, mining, plagues, faiths, guilds, pirates, AIs, and a replay in the game
 
 ## Status
 
@@ -71,6 +76,19 @@ clipper, Bulk hauler, Courier) or from its parts: hull, sail area and film densi
 specific impulse, power plant. Dry mass follows from the parts, so a bigger sail or drive also weighs
 more; the panel compares the old and new ship and charts sail push against sail area.
 
+Replay: **⏳ Replay** (**R**) plays back the recorded history of the Occupation from the landing of the
+cradles: a timeline with play, speeds from a day to fifty years per second, and jumps to epochs. The map
+shows the system on that day, habitats coloured by who held them, and the colony ships in flight on
+their real transfer arcs. The history is recorded offline by the new history engine (milestone 1 of
+[docs/history-engine-design.md](docs/history-engine-design.md): settlement by real voyages so far):
+
+```powershell
+npm run history
+```
+
+It takes a few minutes for the default world and writes `public/history/w13-10000/`; options:
+`-- --seed 7 --count 3000 --years 200`.
+
 ## Layout
 
 ```
@@ -82,6 +100,9 @@ src/sim/society  history and society: settlement, prosperity, trade, polities, t
                  incidents, epidemics, railgun relief, factions, artifacts, legends, goods and prices,
                  merchant fleet, player reputation, stored history (snapshots)
 public/worlds    pregenerated world histories (npm run pregen)
+src/hist     history engine (offline, day by day): calendar, event queue, transfer planning, settlement,
+             recording, replay
+public/history   recorded histories for the replay (npm run history)
 src/nav      Web Worker that runs the navigation computer off the main thread
 src/render   three.js nav map (floating origin, instanced markers, orbit lines)
 src/ui       React HUD and UI store

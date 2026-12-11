@@ -162,4 +162,8 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 | Scope creep in later phases | Phases 1–3 form a complete "navigation sandbox" that is valuable on its own |
 
 ## 6. Next concrete step
-Scaffold `congregation/` (Vite + TS + Vitest), implement `orbits/kepler.ts` + `world/generator.ts` with tests, then the Phase 1 nav map with 5,000 generated habitats.
+Build the new history engine ([history-engine-design.md](history-engine-design.md)): an offline,
+day-by-day simulation of 800 years of the Occupation with leaders, wars on real transfers, baubles with
+hidden opening cycles and mining, and a replay mode in the game. Start with its milestone 1 (clock,
+transfer service, colony voyages, replay timeline). Phase 4 (ship management and economy) follows, built
+on the economy the new engine produces.

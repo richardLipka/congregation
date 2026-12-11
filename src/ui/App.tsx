@@ -15,6 +15,7 @@ import { ShipInfoPanel } from "./FleetViews";
 import { historyPath, launchFleet, restoreHistory, type WorldHistory } from "../sim/society/history";
 import { bump } from "./shipActions";
 import { WARP_LEVELS } from "./store";
+import { ReplayPanel } from "./ReplayPanel";
 
 export function App({ game }: { game: Game }) {
   const host = useRef<HTMLDivElement>(null);
@@ -38,6 +39,7 @@ export function App({ game }: { game: Game }) {
       fleet: game.fleet,
       reputation: game.reputation,
       reach: game.reach,
+      replay: game.replay,
     }));
     m.start();
     setMap(m);
@@ -74,6 +76,8 @@ export function App({ game }: { game: Game }) {
       } else if (e.key === "m") {
         const modes: MapMode[] = ["type", "polity", "prosperity", "standing", "plague", "reach"];
         game.store.set({ mapMode: modes[(modes.indexOf(s.mapMode) + 1) % modes.length]! });
+      } else if (e.key === "r") {
+        game.store.set(s.replayOpen ? { replayOpen: false } : { replayOpen: true, paused: true });
       } else if (e.key === "o") {
         game.store.set({ showOrbits: !s.showOrbits });
       }
@@ -96,7 +100,11 @@ export function App({ game }: { game: Game }) {
       {ui.selected === null && ui.selectedShip !== null && (
         <ShipInfoPanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />
       )}
-      <FlightPlanPanel game={game} ui={ui} onNav={() => toggleNav(game)} />
+      {ui.replayOpen ? (
+        <ReplayPanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />
+      ) : (
+        <FlightPlanPanel game={game} ui={ui} onNav={() => toggleNav(game)} />
+      )}
       {ui.chronicleOpen && (
         <ChroniclePanel
           game={game}
@@ -112,7 +120,7 @@ export function App({ game }: { game: Game }) {
       <div className="help">
         Drag: rotate · Right-drag: pan · Wheel: zoom · Click: select · Double-click / F: follow · Shift+click:
         measure distance · Space: pause · , . : warp · T: target · N: nav computer · G: ship · H: chronicle ·
-        M: map colours · O: orbits · Home: overview · Esc: clear
+        R: replay · M: map colours · O: orbits · Home: overview · Esc: clear
       </div>
     </div>
   );

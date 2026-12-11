@@ -1,0 +1,68 @@
+// Runs the history engine (docs/history-engine-design.md) offline and writes the recorded history to
+// public/history/w{seed}-{count}/ (index.json + history.bin), which the game's replay mode loads.
+//
+//   npm run history                                # default world: seed 13, 10 000 habitats, 800 years
+//   npm run history -- --seed 7 --count 3000 --years 200
+//
+// The engine is TypeScript; Vite's SSR loader runs it under Node without a build step.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const opt = { seed: 13, count: 10000, years: undefined };
+const argv = process.argv.slice(2);
+for (let k = 0; k < argv.length; k += 2) {
+  const key = argv[k].replace(/^--/, "");
+  if (!(key in opt)) throw new Error(`unknown option ${argv[k]}`);
+  opt[key] = Number(argv[k + 1]);
+}
+
+const server = await createServer({
+  root,
+  configFile: false,
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, hmr: false },
+});
+try {
+  const { generateWorld } = await server.ssrLoadModule("/src/sim/generator.ts");
+  const { Ephemeris } = await server.ssrLoadModule("/src/sim/ephemeris.ts");
+  const { SUN_GM } = await server.ssrLoadModule("/src/sim/constants.ts");
+  const { HistoryEngine } = await server.ssrLoadModule("/src/hist/engine.ts");
+  const { historyDir } = await server.ssrLoadModule("/src/hist/record.ts");
+  const { healthReport } = await server.ssrLoadModule("/src/hist/report.ts");
+
+  const world = generateWorld({ seed: opt.seed, habitatCount: opt.count });
+  const eph = new Ephemeris(
+    world.habitats.map((h) => h.elements),
+    SUN_GM,
+  );
+  const engine = new HistoryEngine(world, eph, opt.years ? { years: opt.years } : {});
+  const t0 = Date.now();
+  engine.run(engine.days, (year) => {
+    if (year % 25 === 0) {
+      const s = engine.stats[engine.stats.length - 1];
+      const sec = (Date.now() - t0) / 1000;
+      console.log(
+        `year ${String(year).padStart(3)} · ${s.settled} settled · ${s.polities} polities · ` +
+          `${s.inFlight} ships in flight · ${(engine.day / Math.max(sec, 1e-3)).toFixed(0)} days/s`,
+      );
+    }
+  });
+  const { index, bytes } = engine.output();
+  const dir = resolve(root, "public", historyDir(opt.seed, opt.count));
+  mkdirSync(dir, { recursive: true });
+  const json = JSON.stringify(index);
+  writeFileSync(resolve(dir, "index.json"), json);
+  writeFileSync(resolve(dir, "history.bin"), bytes);
+  console.log(healthReport(index));
+  console.log("colony attempts", JSON.stringify(engine.counters));
+  console.log(
+    `→ ${dir}: index ${(json.length / 1e6).toFixed(2)} MB, history.bin ${(bytes.length / 1e6).toFixed(2)} MB, ` +
+      `${index.run.seconds.toFixed(0)} s`,
+  );
+} finally {
+  await server.close();
+}

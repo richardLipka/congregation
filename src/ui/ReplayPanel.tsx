@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useState } from "react";
+import type { Game } from "../game";
+import { DAYS_PER_YEAR, formatHistoryDate } from "../hist/calendar";
+import { loadReplay } from "../hist/replay";
+import { replayColoring } from "../render/societyColors";
+import { worldCheck } from "../sim/society/society";
+import { useTicker } from "./App";
+import type { UiState } from "./store";
+
+/** Replay speeds in history days per real second. */
+const SPEEDS: [string, number][] = [
+  ["1 d/s", 1],
+  ["1 wk/s", 7],
+  ["30 d/s", 30],
+  ["1 yr/s", DAYS_PER_YEAR],
+  ["10 yr/s", 10 * DAYS_PER_YEAR],
+  ["50 yr/s", 50 * DAYS_PER_YEAR],
+];
+
+const fmtPop = (p: number) =>
+  p >= 1e9
+    ? `${(p / 1e9).toFixed(2)} bn`
+    : p >= 1e6
+      ? `${(p / 1e6).toFixed(1)} M`
+      : `${Math.round(p / 1000)} k`;
+
+/**
+ * Replay of the recorded history (made offline by `npm run history`): a timeline over the whole
+ * Occupation with play, speed and jumps to epochs. While it is open the map shows the system on the
+ * replay day, coloured by who held each habitat then, with the ships in flight.
+ */
+export function ReplayPanel({
+  game,
+  ui,
+  onFocus,
+}: {
+  game: Game;
+  ui: UiState;
+  onFocus: (id: number) => void;
+}) {
+  useTicker(8);
+  const [status, setStatus] = useState<"loading" | "missing" | "ready">(game.replay ? "ready" : "loading");
+  useEffect(() => {
+    if (game.replay) return;
+    let cancelled = false;
+    const { seed } = game.world.config;
+    loadReplay(seed, game.world.habitats.length, worldCheck(game.world))
+      .then((r) => {
+        if (cancelled) return;
+        game.replay = r;
+        setStatus(r ? "ready" : "missing");
+      })
+      .catch(() => !cancelled && setStatus("missing"));
+    return () => {
+      cancelled = true;
+    };
+  }, [game]);
+  const rp = game.replay;
+  const version = rp?.version ?? 0;
+  const coloring = useMemo(
+    () => (rp ? replayColoring(rp.owners, (p) => rp.index.polities[p]?.name ?? "?", ui.selected) : null),
+    [rp, version, ui.selected], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const epochs = useMemo(() => rp?.epochs() ?? [], [rp]);
+  const close = () => game.store.set({ replayOpen: false });
+
+  if (!rp)
+    return (
+      <div className="planpanel panel replay" data-testid="replay">
+        <div className="plan-header">
+          <h3>Replay of the Occupation</h3>
+          <button onClick={close}>Close</button>
+        </div>
+        <p className="hint" data-testid="replay-status">
+          {status === "loading"
+            ? "Loading the recorded history…"
+            : "No recorded history for this world. Record one with: npm run history"}
+        </p>
+      </div>
+    );
+
+  const s = rp.stats();
+  const shipsNow = rp.activeVoyages().length;
+  const sel = ui.selected;
+  const selOwner = sel !== null ? rp.owners[sel]! : -1;
+  const founded = sel !== null ? rp.settlement(sel) : null;
+  return (
+    <div className="planpanel panel replay" data-testid="replay">
+      <div className="plan-header">
+        <h3>Replay of the Occupation</h3>
+        <b className="replay-date" data-testid="replay-date">
+          {formatHistoryDate(rp.day)}
+        </b>
+        <button
+          onClick={() => {
+            if (rp.day >= rp.days) rp.seek(0);
+            rp.playing = !rp.playing;
+          }}
+          data-testid="replay-play"
+          className={rp.playing ? "active" : ""}
+        >
+          {rp.playing ? "❚❚ Pause" : "▶ Play"}
+        </button>
+        <div className="warp">
+          {SPEEDS.map(([label, v]) => (
+            <button
+              key={label}
+              className={rp.speed === v ? "active" : ""}
+              onClick={() => {
+                rp.speed = v;
+                rp.playing = true;
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <select
+          value=""
+          data-testid="replay-epoch"
+          onChange={(e) => {
+            const ep = epochs[Number(e.target.value)];
+            if (ep) rp.seek(ep.day);
+          }}
+        >
+          <option value="">Jump to…</option>
+          {epochs.map((ep, k) => (
+            <option key={k} value={k}>
+              {`Year ${Math.floor(ep.day / DAYS_PER_YEAR)}: ${ep.label}`}
+            </option>
+          ))}
+        </select>
+        <button onClick={close} data-testid="replay-close">
+          Close
+        </button>
+      </div>
+      <input
+        type="range"
+        className="replay-slider"
+        min={0}
+        max={rp.days}
+        step={1}
+        value={Math.round(rp.day)}
+        data-testid="replay-slider"
+        onChange={(e) => rp.seek(Number(e.target.value))}
+      />
+      <div className="replay-body">
+        <div>
+          <div className="replay-stats" data-testid="replay-stats">
+            <span>
+              Settled <b>{s.settled.toLocaleString("en")}</b>
+            </span>
+            <span>
+              Polities <b>{s.polities}</b>
+            </span>
+            <span>
+              People <b>{fmtPop(s.population)}</b>
+            </span>
+            <span>
+              Ships in flight <b>{shipsNow}</b>
+            </span>
+          </div>
+          <ul className="map-legend">
+            {coloring?.legend.map((l) => (
+              <li key={l.label}>
+                <span className="dot" style={{ background: l.color }} />
+                {l.label}
+              </li>
+            ))}
+          </ul>
+          {sel !== null && (
+            <p data-testid="replay-habitat">
+              <button className="link" onClick={() => onFocus(sel)}>
+                {game.world.habitats[sel]!.name}
+              </button>
+              {selOwner >= 0 ? (
+                <>
+                  {" "}
+                  held by the <b>{rp.index.polities[selOwner]!.name}</b>, {fmtPop(rp.population(sel))} people
+                </>
+              ) : (
+                " unsettled"
+              )}
+              {founded && (
+                <span className="sub">
+                  {" "}
+                  · settled in year {Math.floor(founded.day / DAYS_PER_YEAR)} by the{" "}
+                  {rp.index.polities[founded.polity]!.name}
+                </span>
+              )}
+            </p>
+          )}
+        </div>
+        <ol className="replay-events" data-testid="replay-events">
+          {rp.eventsUntilNow(6).map((e, k) => (
+            <li key={k}>
+              <span className="sub">Year {Math.floor(e.day / DAYS_PER_YEAR)}</span>{" "}
+              <button className="link" onClick={() => e.habitats[0] !== undefined && onFocus(e.habitats[0])}>
+                {e.text}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}

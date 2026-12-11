@@ -17,7 +17,8 @@
     "test:e2e": "playwright test",
     "physics:numbers": "node tools/physics-numbers.mjs",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm run test",
-    "pregen": "node tools/pregenerate.mjs"
+    "pregen": "node tools/pregenerate.mjs",
+    "history": "node tools/history.mjs"
   },
   "engines": {
     "node": ">=22"

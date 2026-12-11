@@ -239,3 +239,29 @@ export function mapColoring(
     },
   };
 }
+
+/**
+ * Colours of a recorded history on the replay day: the selected habitat's polity (or the three largest
+ * by habitats) in the categorical slots, other polities grey, unsettled dark.
+ */
+export function replayColoring(
+  owners: Int32Array,
+  names: (polity: number) => string,
+  selected: number | null,
+): MapColoring {
+  const count = new Map<number, number>();
+  for (const o of owners) if (o >= 0) count.set(o, (count.get(o) ?? 0) + 1);
+  const role = new Map<number, string>();
+  const legend: LegendItem[] = [];
+  const sel = selected !== null ? owners[selected]! : -1;
+  const ranked = [...count].sort((a, b) => b[1] - a[1]).map(([p]) => p);
+  const shown = sel >= 0 ? [sel, ...ranked.filter((p) => p !== sel).slice(0, 2)] : ranked.slice(0, 3);
+  shown.forEach((p, k) => {
+    role.set(p, POLITY_SLOTS[k]!);
+    legend.push({ label: `${names(p)} (${count.get(p)})`, color: POLITY_SLOTS[k]!, polity: p });
+  });
+  if (count.size > shown.length)
+    legend.push({ label: `Other polities (${count.size - shown.length})`, color: OTHER_SETTLED });
+  legend.push({ label: "Unsettled", color: UNSETTLED });
+  return { legend, colorOf: (i) => (owners[i]! >= 0 ? (role.get(owners[i]!) ?? OTHER_SETTLED) : UNSETTLED) };
+}

@@ -243,6 +243,12 @@ export class ShipLayer {
     place(this.approachLabel, ap ? ap.shipPos : null, "closest approach");
   }
 
+  /** Hide the ship, its plan and its labels (the replay of the history is shown). */
+  hide(): void {
+    this.group.visible = false;
+    for (const el of [this.label, this.targetLabel, this.approachLabel]) el.style.display = "none";
+  }
+
   private rebuildNodes(): void {
     this.lastVersion = this.ship.version;
     const p = this.ship.prediction;
