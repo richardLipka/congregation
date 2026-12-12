@@ -50,6 +50,7 @@ try {
         `year ${String(year).padStart(3)} · ${s.settled} held (${s.everSettled} ever) · ${s.polities} polities · ` +
           `pop ${(s.population / 1e6).toFixed(1)} M · trade ${s.trade.toExponential(1)} · ${s.convoys} convoys · ` +
           `${s.abandoned} abandoned · ${s.people} people · ${s.successions} succ · ${s.coups} coups · ` +
+          `${s.wars} wars · ${s.battles} battles · ${s.conquests} taken · ` +
           `${s.inFlight} ships in flight · ${(engine.day / Math.max(sec, 1e-3)).toFixed(0)} days/s · ` +
           `plans ${engine.counters.plans} (${(engine.counters.planMs / 1000).toFixed(0)} s)`,
       );

@@ -12,6 +12,7 @@ import {
   type HistoryData,
   type HistoryEvent,
   type HistoryIndex,
+  type WarRecord,
 } from "./record";
 
 /** Days between stored ownership snapshots (for fast seeking backwards). */
@@ -272,7 +273,7 @@ export class HistoryReplay {
       const b = d[k + 3]!;
       if (a !== polity && b !== polity) continue;
       const o = a === polity ? b : a;
-      if (kind === 0 || kind === 6 || kind === 9) set.add(o);
+      if (kind === 0 || kind === 6) set.add(o);
       else if (kind === 1 || kind === 4 || kind === 11) set.delete(o);
     }
     for (const o of [...set]) {
@@ -280,6 +281,23 @@ export class HistoryReplay {
       if (p.ended >= 0 && p.ended <= this.day) set.delete(o);
     }
     return [...set];
+  }
+
+  /** Wars a polity is fighting on the replay day. */
+  warsOf(polity: number): WarRecord[] {
+    const d = this.day;
+    return this.index.wars.filter(
+      (w) =>
+        w.start <= d && (w.end < 0 || w.end > d) && (w.sideA.includes(polity) || w.sideD.includes(polity)),
+    );
+  }
+
+  /** Wars going on on the replay day. */
+  warsNow(): number {
+    const d = this.day;
+    let n = 0;
+    for (const w of this.index.wars) if (w.start <= d && (w.end < 0 || w.end > d)) n++;
+    return n;
   }
 
   /** Habitats per polity on the current day. */
@@ -322,6 +340,12 @@ export class HistoryReplay {
         out.push({ day: e.day, label: "The first colony breaks away" });
       }
     }
+    // The great wars: the most battles and conquests.
+    const great = [...this.index.wars]
+      .filter((w) => w.battles + w.takenA + w.takenD >= 6)
+      .sort((a, b) => b.battles + b.takenA + b.takenD - (a.battles + a.takenA + a.takenD))
+      .slice(0, 12);
+    for (const w of great) out.push({ day: w.start, label: `The ${w.name} begins` });
     for (let y = 100; y < this.index.years; y += 100)
       out.push({ day: Math.ceil(y * DAYS_PER_YEAR), label: "a new century" });
     out.push({ day: this.days, label: "The present" });

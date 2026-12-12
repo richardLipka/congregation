@@ -4,6 +4,7 @@ import { NONE, type HistoryEngine, type Polity } from "./engine";
 import { HIST } from "./params";
 import { COUNCIL_SEATS, EP, F, O, S, SEAT_SKILL, T } from "./people";
 import { DIPLO } from "./record";
+import { declareWar, warCouncil } from "./war";
 
 /**
  * People and their polities (history-engine-design.md §5, milestone 3): courts, succession, plots, and
@@ -316,6 +317,7 @@ function civilSplit(e: HistoryEngine, p: Polity, claimant: number): void {
     [q.id, p.id],
     [claimant, p.ruler],
   );
+  if (e.rng.next() < HIST.successionWar) declareWar(e, p, q, "succession");
 }
 
 // ------------------------------------------------------------------ the yearly round of lives
@@ -514,6 +516,8 @@ export function council(e: HistoryEngine, p: Polity): void {
       run: () => purge(e, p, suspect),
     });
   diplomacyOptions(e, p, opts, has, goal);
+  warCouncil(e, p, opts, has, p.goalTarget, yearIncome);
+  if (p.ended >= 0) return;
 
   // Softmax: cautious rulers choose sharply, bold ones more on a whim.
   const temp = HIST.temperature * (has(T.cautious) ? 0.6 : 1) * (has(T.bold) ? 1.5 : 1);
@@ -704,19 +708,22 @@ function purge(e: HistoryEngine, p: Polity, c: number): void {
 
 function grantFreedom(e: HistoryEngine, p: Polity, h: number): void {
   const before = e.polities.length;
-  e.secede(h);
+  e.secede(h, true);
   const q = e.polities[before];
   if (!q) return;
   // Parted in peace: allies, and grateful.
   e.events[e.events.length - 1]!.text = `The ${p.name} grants ${e.hname(h)} its freedom as the ${q.name}`;
   e.events[e.events.length - 1]!.kind = "diplomacy";
   p.embargo.delete(q.id);
-  p.allies.add(q.id);
-  q.allies.add(p.id);
   if (q.ruler >= 0) e.people.remember(q.ruler, p.ruler, "gaveFreedom", e.day);
   p.deals.set(q.id, e.day);
   q.deals.set(p.id, e.day);
   e.diplo[e.diplo.length - 3] = DIPLO.freed;
+  if (p.allies.size < HIST.maxAllies) {
+    p.allies.add(q.id);
+    q.allies.add(p.id);
+    e.diplo.push(e.day, DIPLO.alliance, p.id, q.id);
+  }
 }
 
 // ------------------------------------------------------------------ diplomacy
@@ -770,7 +777,7 @@ function diplomacyOptions(
     const enemy = p.goalTarget === qi ? 1 : 0;
     // Years pass between dealings with the same polity.
     if (day - (p.deals.get(qi) ?? -1e9) < HIST.dealYears * YEAR) continue;
-    const notable = p.members.length + q.members.length >= 8;
+    const notable = p.members.length + q.members.length >= 20;
     const dealt = () => {
       p.deals.set(qi, day);
       q.deals.set(p.id, day);
@@ -779,7 +786,13 @@ function diplomacyOptions(
       e.diplo.push(day, kind, p.id, q.id);
       dealt();
     };
-    if (!p.allies.has(qi) && !p.embargo.has(qi) && !q.embargo.has(p.id))
+    if (
+      !p.allies.has(qi) &&
+      !p.embargo.has(qi) &&
+      !q.embargo.has(p.id) &&
+      p.allies.size < HIST.maxAllies &&
+      q.allies.size < HIST.maxAllies
+    )
       opts.push({
         u:
           op / 100 +
@@ -837,9 +850,12 @@ function diplomacyOptions(
           P.spouse[theirs] = mine;
           P.remember(x, y, "married", day);
           P.remember(y, x, "married", day);
-          p.allies.add(qi);
-          q.allies.add(p.id);
-          log(DIPLO.marriage);
+          // The marriage seals an alliance if both have room for one.
+          if (p.allies.size < HIST.maxAllies && q.allies.size < HIST.maxAllies) {
+            p.allies.add(qi);
+            q.allies.add(p.id);
+            log(DIPLO.marriage);
+          } else log(DIPLO.marriageOnly);
           if (notable)
             e.event(
               "diplomacy",

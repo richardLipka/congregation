@@ -25,11 +25,13 @@
  * |               |      | traits (bits of TRAITS), skills (5 × 5 bits), epithet (u8, EPITHETS)      |
  * | reign         | i32  | reigns: polity, person, first day, last day (−1: reigns on), end (REIGN_END) |
  * | diplo         | i32  | diplomacy: day, kind (DIPLO), polity a, polity b                          |
+ * | battle        | i32  | battles: day, habitat, war, attacker, defender, ships of each, losses of   |
+ * |               |      | each, admiral of each, winner (0 attacker, 1 defender): 12 per battle     |
  */
 
-export const HISTORY_FORMAT = 2;
+export const HISTORY_FORMAT = 3;
 
-export const VOYAGE_KIND = ["colony", "merchant"] as const;
+export const VOYAGE_KIND = ["colony", "merchant", "fleet"] as const;
 
 /** How a reign ended. */
 export const REIGN_END = [
@@ -57,6 +59,7 @@ export const DIPLO = {
   civilWar: 11,
   independence: 12,
   union: 13,
+  marriageOnly: 14,
 } as const;
 export const DIPLO_LABEL = [
   "alliance",
@@ -73,6 +76,7 @@ export const DIPLO_LABEL = [
   "succession split",
   "independence",
   "union of crowns",
+  "marriage",
 ];
 export type VoyageKind = (typeof VOYAGE_KIND)[number];
 
@@ -107,7 +111,11 @@ export type HistoryEventKind =
   | "plot"
   | "diplomacy"
   | "annexation"
-  | "reign";
+  | "reign"
+  | "war"
+  | "battle"
+  | "siege"
+  | "peace";
 
 export interface HistoryEvent {
   day: number;
@@ -138,6 +146,30 @@ export interface YearStats {
   people: number;
   successions: number;
   coups: number;
+  /** Wars going on, battles fought and habitats conquered during the year before. */
+  wars: number;
+  battles: number;
+  conquests: number;
+}
+
+/** A war, as recorded in index.json. */
+export interface WarRecord {
+  id: number;
+  name: string;
+  /** Leaders of the two sides, and all members. */
+  a: number;
+  d: number;
+  sideA: number[];
+  sideD: number[];
+  start: number;
+  /** Day it ended (−1: goes on at the end of the record). */
+  end: number;
+  cause: string;
+  /** WAR_OUTCOMES index. */
+  outcome: number;
+  battles: number;
+  takenA: number;
+  takenD: number;
 }
 
 type SectionType = "u8" | "u16" | "i32" | "f32";
@@ -159,6 +191,7 @@ export interface HistoryIndex {
   years: number;
   historyDays: number;
   polities: PolityRecord[];
+  wars: WarRecord[];
   events: HistoryEvent[];
   stats: YearStats[];
   sections: SectionInfo[];
@@ -194,6 +227,7 @@ export interface HistoryArrays {
   personEpithet: Uint8Array;
   reign: Int32Array;
   diplo: Int32Array;
+  battle: Int32Array;
 }
 
 export interface HistoryData {
@@ -229,6 +263,7 @@ const SECTIONS: [keyof HistoryArrays, string, SectionType][] = [
   ["personEpithet", "person.epithet", "u8"],
   ["reign", "reign", "i32"],
   ["diplo", "diplo", "i32"],
+  ["battle", "battle", "i32"],
 ];
 
 const CTOR = { u8: Uint8Array, u16: Uint16Array, i32: Int32Array, f32: Float32Array } as const;

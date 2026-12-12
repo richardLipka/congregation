@@ -8,10 +8,10 @@ import { STARTER_SHIP, type ShipSpec } from "../sim/ship/spec";
 import { GOV, GOVERNMENTS, type Government } from "../sim/society/params";
 import { worldCheck } from "../sim/society/society";
 import { DAYS_PER_YEAR, HISTORY_YEARS, MONTH_DAYS, tOfDay, yearOfDay } from "./calendar";
-import { council, foundCourt, peopleYear, type Goal } from "./council";
+import { council, death, foundCourt, peopleYear, type Goal } from "./council";
 import { Lanes } from "./lanes";
 import { HIST } from "./params";
-import { People } from "./people";
+import { People, T } from "./people";
 import { EventQueue } from "./queue";
 import {
   DIPLO,
@@ -23,9 +23,11 @@ import {
   type HistoryEventKind,
   type HistoryIndex,
   type PolityRecord,
+  type WarRecord,
   type YearStats,
 } from "./record";
 import { TransferService } from "./transfer";
+import { declareWar, fleetArrives, siegeMonth, warMonth, type Fleet, type War } from "./war";
 
 /**
  * The history engine (history-engine-design.md). Milestones 1–3: a day-by-day clock with an event
@@ -95,6 +97,10 @@ export interface Polity {
   population: number;
   /** A plot found by the spymaster (person id, −1: none). */
   exposed: number;
+  /** Warships at home, wars being fought (ids) and truces (polity → day it ends). */
+  navy: number;
+  wars: Set<number>;
+  truce: Map<number, number>;
 }
 
 type EngineEvent = { kind: "arrive"; voyage: number };
@@ -174,6 +180,17 @@ export class HistoryEngine {
   readonly reigns: number[] = [];
   /** Diplomacy: day, kind (DIPLO), polity a, polity b. */
   readonly diplo: number[] = [];
+  /** Wars, fleets (all, and those still out) and battles (12 numbers each, see record.ts). */
+  readonly wars: War[] = [];
+  readonly fleets: Fleet[] = [];
+  readonly liveFleets = new Set<Fleet>();
+  /** How many wars have borne each name (for "Second … War"). */
+  readonly warNames = new Map<string, number>();
+  readonly battles: number[] = [];
+  /** War log: day, kind (0 begun, 1 ended), war, and two values. */
+  readonly warLog: number[] = [];
+  /** Fleet besieging each habitat (−1: none). */
+  readonly besieged: Int32Array;
   private readonly voyages: VoyageLog = {
     kind: [],
     from: [],
@@ -203,12 +220,28 @@ export class HistoryEngine {
     storms: 0,
     plans: 0,
     planMs: 0,
+    sieges: 0,
+    conquests: 0,
   };
   /** Living people (ids), kept by council.ts. */
   readonly living: number[] = [];
   private settledCount = 0;
   private nextMilestone = 0;
-  private year = { launched: 0, convoys: 0, abandoned: 0, trade: 0, famine: 0, successions: 0, coups: 0 };
+  private year = this.blankYear();
+
+  private blankYear() {
+    return {
+      launched: 0,
+      convoys: 0,
+      abandoned: 0,
+      trade: 0,
+      famine: 0,
+      successions: 0,
+      coups: 0,
+      battles: 0,
+      conquests: 0,
+    };
+  }
   private inFlight = 0;
   private outerRecord = 0;
   private readonly started = Date.now();
@@ -223,6 +256,7 @@ export class HistoryEngine {
     this.days = Math.round(this.config.years * DAYS_PER_YEAR);
     const f = () => new Float64Array(n);
     this.owner = new Int32Array(n).fill(NONE);
+    this.besieged = new Int32Array(n).fill(NONE);
     this.pop = f();
     this.peak = new Float32Array(n);
     this.settledDay = new Int32Array(n).fill(NONE);
@@ -305,6 +339,9 @@ export class HistoryEngine {
     for (let i = d % MONTH_DAYS; i < this.n; i += MONTH_DAYS) this.habitatMonth(i);
     for (let p = d % MONTH_DAYS; p < this.polities.length; p += MONTH_DAYS)
       if (this.polities[p]!.ended < 0) council(this, this.polities[p]!);
+    for (let w = d % MONTH_DAYS; w < this.wars.length; w += MONTH_DAYS) warMonth(this, this.wars[w]!);
+    for (const f of [...this.liveFleets])
+      if (f.siegeSince >= 0 && f.id % MONTH_DAYS === d % MONTH_DAYS) siegeMonth(this, f);
     this.day = d + 1;
     const y = yearOfDay(this.day);
     if (y !== yearOfDay(d) || this.day === this.days) {
@@ -413,6 +450,9 @@ export class HistoryEngine {
       deals: new Map(),
       population: 0,
       exposed: NONE,
+      navy: 1,
+      wars: new Set(),
+      truce: new Map(),
     };
     this.polities.push(p);
     return p;
@@ -721,6 +761,10 @@ export class HistoryEngine {
     const v = this.voyages;
     const k = e.voyage;
     this.inFlight--;
+    if (v.kind[k] === 2) {
+      fleetArrives(this, v.load[k]!);
+      return;
+    }
     if (v.kind[k] !== 0) return;
     const from = v.from[k]!;
     const to = v.to[k]!;
@@ -935,8 +979,8 @@ export class HistoryEngine {
       return;
     }
 
-    // 10. Trade along the habitat's lanes.
-    this.trade(i, dt);
+    // 10. Trade along the habitat's lanes (none while besieged).
+    if (this.besieged[i]! < 0) this.trade(i, dt);
   }
 
   private trade(i: number, dt: number): void {
@@ -947,7 +991,7 @@ export class HistoryEngine {
       const k = L.ownList[s]!;
       const j = L.b[k]!;
       const pj = this.owner[j]!;
-      if (pj === NONE) continue;
+      if (pj === NONE || this.besieged[j]! >= 0) continue;
       const Yi = this.pop[i]! * this.yieldOf(i);
       const Yj = this.pop[j]! * this.yieldOf(j);
       if (Yi <= 0 || Yj <= 0) continue;
@@ -994,7 +1038,7 @@ export class HistoryEngine {
   }
 
   /** A habitat breaks away, with fellow habitats along its lanes that are as disloyal. */
-  secede(i: number): void {
+  secede(i: number, peaceful = false): void {
     const old = this.owner[i]!;
     const o = this.polities[old]!;
     const group = [i];
@@ -1026,6 +1070,28 @@ export class HistoryEngine {
       [p.id, old],
       [p.ruler],
     );
+    // The realm may fight to keep them.
+    if (
+      !peaceful &&
+      o.ended < 0 &&
+      o.ruler >= 0 &&
+      !this.people.has(o.ruler, T.merciful) &&
+      this.rng.next() < HIST.secessionWar
+    )
+      declareWar(this, o, p, "secession");
+  }
+
+  /** A war fleet sails on a real transfer; returns its arrival day, or null if no transfer reaches. */
+  sendFleet(from: number, to: number, polity: number, ships: number, fleet: number): number | null {
+    const plan = this.plan(from, to, HIST.fleetTimeWeight);
+    if (!plan) return null;
+    this.addVoyage(2, from, to, polity, plan, fleet);
+    return plan.arrDay;
+  }
+
+  /** Someone dies (in battle, say): their office falls vacant and successions follow. */
+  killPerson(x: number, fate: number): void {
+    death(this, x, fate);
   }
 
   // ------------------------------------------------------------------ yearly
@@ -1075,7 +1141,7 @@ export class HistoryEngine {
     this.events.push({ day: this.day, kind, text, habitats, polities, people: people.filter((x) => x >= 0) });
   }
 
-  noteYear(key: "successions" | "coups"): void {
+  noteYear(key: "successions" | "coups" | "battles" | "conquests"): void {
     this.year[key]++;
   }
 
@@ -1108,8 +1174,11 @@ export class HistoryEngine {
       people: this.living.length,
       successions: this.year.successions,
       coups: this.year.coups,
+      wars: this.wars.filter((w) => w.end < 0).length,
+      battles: this.year.battles,
+      conquests: this.year.conquests,
     });
-    this.year = { launched: 0, convoys: 0, abandoned: 0, trade: 0, famine: 0, successions: 0, coups: 0 };
+    this.year = this.blankYear();
   }
 
   output(): { index: HistoryIndex; bytes: Uint8Array } {
@@ -1152,7 +1221,23 @@ export class HistoryEngine {
       personEpithet: Uint8Array.from(P.epithet),
       reign: Int32Array.from(this.reigns),
       diplo: Int32Array.from(this.diplo),
+      battle: Int32Array.from(this.battles),
     });
+    const wars: WarRecord[] = this.wars.map((w) => ({
+      id: w.id,
+      name: w.name,
+      a: w.a,
+      d: w.d,
+      sideA: [...w.sideA],
+      sideD: [...w.sideD],
+      start: w.start,
+      end: w.end,
+      cause: w.cause,
+      outcome: w.outcome,
+      battles: w.battles,
+      takenA: w.takenA,
+      takenD: w.takenD,
+    }));
     const polities: PolityRecord[] = this.polities.map((p) => ({
       id: p.id,
       name: p.name,
@@ -1170,6 +1255,7 @@ export class HistoryEngine {
       years: this.config.years,
       historyDays: this.days,
       polities,
+      wars,
       events: this.events,
       stats: this.stats,
       sections,

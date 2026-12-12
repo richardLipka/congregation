@@ -80,7 +80,7 @@ describe("transfer service", () => {
 });
 
 describe("history engine", () => {
-  const YEARS = 220;
+  const YEARS = 320;
   const engine = new HistoryEngine(world, eph, { years: YEARS });
   engine.run();
   const { index, bytes } = engine.output();
@@ -115,6 +115,26 @@ describe("history engine", () => {
     expect(healthChecks(index, arrays).length).toBeGreaterThan(5);
   });
 
+  it("records wars, battles and conquests consistently", () => {
+    expect(index.wars.length).toBeGreaterThan(0);
+    for (const w of index.wars) {
+      expect(w.sideA).toContain(w.a);
+      expect(w.sideD).toContain(w.d);
+      if (w.end >= 0) expect(w.end).toBeGreaterThanOrEqual(w.start);
+    }
+    const b = arrays.battle;
+    expect(b.length % 12).toBe(0);
+    for (let k = 0; k < b.length; k += 12) {
+      const w = index.wars[b[k + 2]!]!;
+      expect(b[k]!).toBeGreaterThanOrEqual(w.start);
+      // Losses never exceed the ships engaged.
+      expect(b[k + 7]!).toBeLessThanOrEqual(b[k + 5]!);
+      expect(b[k + 8]!).toBeLessThanOrEqual(b[k + 6]!);
+    }
+    // Fleets fly real transfers too.
+    expect(arrays.voyageKind.some((k) => k === 2)).toBe(true);
+  });
+
   it("records rulers whose reigns follow one another while they live", () => {
     const r = arrays.reign;
     expect(r.length / 5).toBeGreaterThanOrEqual(index.polities.length);
@@ -143,7 +163,7 @@ describe("history engine", () => {
     const o = again.output();
     expect(Buffer.from(o.bytes).equals(Buffer.from(bytes))).toBe(true);
     expect(o.index.events).toEqual(index.events);
-  });
+  }, 120_000);
 
   it("replays ownership, ships in flight and seeks backwards", () => {
     const rp = new HistoryReplay({ index, arrays });

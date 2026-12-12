@@ -75,6 +75,7 @@ export const FATES = [
   "was executed",
   "was assassinated",
   "died in exile",
+  "fell in battle",
 ] as const;
 export const F = {
   alive: 0,
@@ -84,6 +85,7 @@ export const F = {
   executed: 4,
   assassinated: 5,
   exile: 6,
+  battle: 7,
 } as const;
 
 /** Kinds of memory (§5.1): weight on the opinion of whom it is about, and whether it is a grudge. */

@@ -115,6 +115,23 @@ export const HIST = {
   /** Opinion memories fade with this half-life (years) unless they are grudges. */
   memoryHalfLife: 12,
   grudgeHalfLife: 60,
+  // ---------------------------------------------------------------- war (milestone 4)
+  /** Industry × √people per warship a realm can keep. */
+  navyPerShip: 300,
+  /** Weight of a day against a tonne of propellant when planning a war fleet's voyage. */
+  fleetTimeWeight: 3,
+  /** Years of truce after a peace. */
+  truceYears: 15,
+  /** War weariness per year (× (1 + habitats lost), / the realm's size); a side gives up near 1. */
+  wearyRate: 0.12,
+  maxWarYears: 30,
+  /** Days an undefended habitat holds out (× (0.3 + integrity) × food; capitals × 1.5). */
+  siegeDays: 240,
+  /** Most allies a ruler seeks. */
+  maxAllies: 4,
+  /** Chance that a realm whose habitats broke away (or whose throne was claimed) goes to war over it. */
+  secessionWar: 0.35,
+  successionWar: 0.6,
   /** Years between two dealings of a polity with the same neighbour. */
   dealYears: 8,
   /** Softmax temperature of council decisions (× trait modifiers). */

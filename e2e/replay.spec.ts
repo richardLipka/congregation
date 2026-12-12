@@ -8,7 +8,7 @@ test("replay of the recorded history: timeline, epochs and ships in flight", asy
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
 
   await page.getByTestId("open-replay").click();
-  await expect(page.getByTestId("replay-date")).toHaveText("Year 0, day 000", { timeout: 20_000 });
+  await expect(page.getByTestId("replay-date")).toHaveText("Year 0, day 000", { timeout: 60_000 });
   await expect(page.getByTestId("replay-events")).toContainText("survives the landing");
 
   // Jump to the first century and play a year at a time.

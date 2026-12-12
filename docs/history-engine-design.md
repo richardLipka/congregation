@@ -524,7 +524,7 @@ Each milestone ends with a run that produces a history and a replay to look at.
 
 Milestones 1–3 give a playable "history viewer" on their own. Each later milestone adds a system to it.
 
-**Status.** Milestones 1–3 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
+**Status.** Milestones 1–4 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
 
 Milestone 1, skeleton and replay:
 
@@ -586,9 +586,34 @@ Milestone 3, people and leaders (`people.ts`, `council.ts`):
   each reign ended), convoys in amber, emptied habitats in dull red, and epochs for great storms,
   depressions and great splits.
 
-The default world records 800 years in about half an hour (`npm run history`), and the health report
-checks settlement, polities, collapses, convoys, coups, chronicle density and reign length. War
-(milestone 4) is next: until then, rivalry shows as insults, embargoes and demands.
+Milestone 4, war (`war.ts`):
+
+- **Navies:** each realm keeps warships up to what its industry and people allow (industry × √people),
+  and builds them at its councils, more readily at war or under bold, ambitious or paranoid rulers.
+- **Declaring war:** a ruler may go to war over a grudge, an embargo, a refused demand or plain
+  ambition. Ambition alone needs the upper hand (strength 1.3 times the enemy's with allies counted).
+  Allies answer the call (the honourable and the friendly more often), and an ally that does not is an
+  ally no more. Split realms go to war over the succession, and realms often fight to keep habitats that
+  broke away. Wars are named after the defender's capital, with "Second", "Third"… when they recur.
+- **Fleets:** a realm at war sends most of its navy against the most valuable enemy habitat it can
+  reach, flying a real transfer recorded as a voyage. The defender hears of the launch at once (radio)
+  and races its own fleet there, or stands guard if the habitat is its base.
+- **Battles:** Lanchester's square law on effective strength (ships × tech from culture × admiral skill
+  and boldness × chance, with a home advantage). The winner's losses follow the square law and the
+  loser loses 60–100 %. Losing admirals may fall, and survivors may come back scarred.
+- **Sieges:** an undefended habitat is besieged. Its trade stops and its unrest grows until it falls
+  (after about 240 days × its integrity, stores and status), is relieved by a fleet, or peace comes.
+  Cruel victors sack what they take.
+- **Peace:** weariness grows with time and losses and weighs more on small realms. A weary side sues
+  for peace, which is accepted when the other side is weary or winning. Outcomes are victories or white
+  peace, with tribute, 15-year truces and grudges. Wars are recorded with their sides, battles and
+  conquests. Every battle is recorded with ships, losses and admirals.
+- **Replay:** war fleets in red, wars of the realm in focus, a count of wars on the replay day, and
+  epochs for the great wars.
+
+The default world records 800 years in about ten minutes (`npm run history`). The health report checks
+settlement, polities, collapses, convoys, coups, chronicle density, reign length, wars, conquests and
+war length. Information (milestone 5) is next: until then every realm knows the true state of the system.
 
 ## 15. Open questions
 

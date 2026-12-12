@@ -85,7 +85,7 @@ export function ReplayPanel({
   const s = rp.stats();
   const active = rp.activeVoyages();
   const convoysNow = active.filter((v) => rp.voyageKind(v) === 1).length;
-  const shipsNow = active.length;
+  const shipsNow = active.filter((v) => rp.voyageKind(v) !== 2).length;
   const sel = ui.selected;
   const selOwner = sel !== null ? rp.owners[sel]! : -1;
   const founded = sel !== null ? rp.settlement(sel) : null;
@@ -167,6 +167,12 @@ export function ReplayPanel({
             <span>
               Convoys <b>{convoysNow}</b>
             </span>
+            <span>
+              Fleets <b>{active.filter((v) => rp.voyageKind(v) === 2).length}</b>
+            </span>
+            <span>
+              Wars <b>{rp.warsNow()}</b>
+            </span>
           </div>
           <ul className="map-legend">
             {coloring?.legend.map((l) => (
@@ -239,6 +245,7 @@ function RealmView({ rp, polity }: { rp: HistoryReplay; polity: number }) {
   const now = reigns.length && reigns[reigns.length - 1]!.to < 0 ? reigns[reigns.length - 1]! : null;
   const ruler = now ? rp.person(now.person) : null;
   const allies = rp.allies(polity);
+  const wars = rp.warsOf(polity);
   const title = rp.rulerTitle(polity);
   return (
     <div className="replay-realm" data-testid="replay-realm">
@@ -251,6 +258,21 @@ function RealmView({ rp, polity }: { rp: HistoryReplay; polity: number }) {
         <p data-testid="replay-ruler">
           {title} <b>{ruler.name}</b>, {ruler.age}, since year {yearOf(now.from)}
           {ruler.traits.length > 0 && <span className="sub"> · {ruler.traits.join(", ")}</span>}
+        </p>
+      )}
+      {wars.length > 0 && (
+        <p data-testid="replay-wars">
+          At war:{" "}
+          {wars.slice(0, 3).map((w, k) => {
+            const foes = w.sideA.includes(polity) ? w.sideD : w.sideA;
+            return (
+              <span key={w.id}>
+                {k > 0 ? "; " : ""}
+                <b>{w.name}</b> against the {rp.index.polities[foes[0]!]!.name}
+                {foes.length > 1 ? ` and ${foes.length - 1} more` : ""}
+              </span>
+            );
+          })}
         </p>
       )}
       {allies.length > 0 && (
