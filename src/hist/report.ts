@@ -36,7 +36,13 @@ export function healthChecks(index: HistoryIndex, arrays?: HistoryArrays): Healt
     { name: "Convoys recorded per year", value: sum("convoys") / years, band: [20, 600], unit: "" },
     { name: "Coups per century", value: (100 * sum("coups")) / years, band: [1, 500], unit: "" },
     { name: "Chronicle events per year", value: index.events.length / years, band: [3, 80], unit: "" },
-    { name: "Wars per century", value: (100 * index.wars.length) / years, band: [5, 3000], unit: "" },
+    { name: "Wars per century", value: (100 * index.wars.length) / years, band: [20, 600], unit: "" },
+    {
+      name: "Wars begun on stale or false news per century",
+      value: (100 * index.wars.filter((w) => w.misled > 0).length) / years,
+      band: [1, 200],
+      unit: "",
+    },
     {
       name: "Habitats conquered per century",
       value: (100 * sum("conquests")) / years,
@@ -49,7 +55,7 @@ export function healthChecks(index: HistoryIndex, arrays?: HistoryArrays): Healt
         index.wars.filter((w) => w.end >= 0).reduce((a, w) => a + (w.end - w.start), 0) /
         DAYS_PER_YEAR /
         Math.max(1, index.wars.filter((w) => w.end >= 0).length),
-      band: [1, 15],
+      band: [2.5, 15],
       unit: "",
     },
   ];

@@ -283,6 +283,113 @@ export class HistoryReplay {
     return [...set];
   }
 
+  // ---------------------------------------------------------------- what a realm knew
+
+  /** Owner-log entries of each habitat (CSR over the triplets of owner.log), built on first use. */
+  private habLog: { start: Int32Array; idx: Int32Array } | null = null;
+  /** Transmitter changes of each polity: days (sorted) and on/off. */
+  private radioBy: Map<number, number[]> | null = null;
+  private beliefCache: { key: string; owners: Int32Array; age: Float32Array } | null = null;
+
+  /** Owner of a habitat on a day (−1: unsettled). */
+  ownerAt(h: number, day: number): number {
+    if (!this.habLog) {
+      const log = this.data.arrays.ownerLog;
+      const n = this.index.count;
+      const start = new Int32Array(n + 1);
+      for (let k = 0; k < log.length; k += 3) start[log[k + 1]! + 1]!++;
+      for (let i = 0; i < n; i++) start[i + 1] = start[i + 1]! + start[i]!;
+      const fill = start.slice(0, n);
+      const idx = new Int32Array(log.length / 3);
+      for (let k = 0; k < log.length; k += 3) idx[fill[log[k + 1]!]!++] = k;
+      this.habLog = { start, idx };
+    }
+    const { start, idx } = this.habLog;
+    const log = this.data.arrays.ownerLog;
+    let lo = start[h]!;
+    let hi = start[h + 1]! - 1;
+    let found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (log[idx[mid]!]! <= day) {
+        found = idx[mid]!;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    return found < 0 ? -1 : log[found + 2]!;
+  }
+
+  /** Whether a polity's capital kept long-range transmitters (heard the system's radio) on a day. */
+  hasRadio(polity: number, day: number): boolean {
+    if (!this.radioBy) {
+      this.radioBy = new Map();
+      const r = this.data.arrays.radio;
+      for (let k = 0; k < r.length; k += 3) {
+        const p = r[k + 1]!;
+        if (!this.radioBy.has(p)) this.radioBy.set(p, []);
+        this.radioBy.get(p)!.push(r[k]!, r[k + 2]!);
+      }
+    }
+    const list = this.radioBy.get(polity);
+    let on = false;
+    if (list) for (let k = 0; k < list.length && list[k]! <= day; k += 2) on = list[k + 1] === 1;
+    return on;
+  }
+
+  /**
+   * What a realm believed on the replay day: the owner of each habitat as last heard (−2: never heard
+   * of), and how old that news was (days). Realms that both keep transmitters hear each other's news by
+   * radio the same day; others hear it from traders along the lanes, as old as the last year of trade.
+   */
+  belief(polity: number): { owners: Int32Array; age: Float32Array } {
+    const day = Math.floor(this.day);
+    const key = `${polity}|${Math.floor(day / 30)}|${this.version}`;
+    if (this.beliefCache?.key === key) return this.beliefCache;
+    const a = this.data.arrays;
+    const n = this.index.count;
+    const lanes = a.laneA.length;
+    const rows = lanes ? a.laneYear.length / lanes : 0;
+    const Y = Math.min(rows, Math.floor(day / DAYS_PER_YEAR));
+    // Age of the news of each realm: radio, else the last year of trade along a lane between them.
+    const ageOf = new Map<number, number>([[polity, 0]]);
+    const radio = this.hasRadio(polity, day);
+    for (let k = 0; k < lanes; k++) {
+      const oa = this.owners[a.laneA[k]!]!;
+      const ob = this.owners[a.laneB[k]!]!;
+      const q = oa === polity ? ob : ob === polity ? oa : -1;
+      if (q < 0 || q === polity) continue;
+      const known = ageOf.get(q) ?? Infinity;
+      for (let y = Y - 1; y >= 0; y--) {
+        const age = day - (y + 1) * DAYS_PER_YEAR + 60;
+        if (age >= known) break;
+        if (a.laneYear[y * lanes + k]! > 0) {
+          ageOf.set(q, Math.max(30, age));
+          break;
+        }
+      }
+    }
+    const owners = new Int32Array(n);
+    const age = new Float32Array(n);
+    for (let h = 0; h < n; h++) {
+      const q = this.owners[h]!;
+      if (q < 0) {
+        owners[h] = q;
+        continue;
+      }
+      let g = radio && this.hasRadio(q, day) ? 0 : (ageOf.get(q) ?? Infinity);
+      if (q === polity) g = 0;
+      if (!Number.isFinite(g)) {
+        owners[h] = -2;
+        age[h] = Infinity;
+        continue;
+      }
+      age[h] = g;
+      owners[h] = g > 0 ? this.ownerAt(h, day - g) : q;
+    }
+    this.beliefCache = { key, owners, age };
+    return this.beliefCache;
+  }
+
   /** Wars a polity is fighting on the replay day. */
   warsOf(polity: number): WarRecord[] {
     const d = this.day;

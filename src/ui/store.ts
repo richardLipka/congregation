@@ -39,6 +39,8 @@ export interface UiState {
   historySource: "loading" | "stored" | "simulated";
   /** Replay of the recorded history (history engine) open: the map shows the replay day. */
   replayOpen: boolean;
+  /** Polity whose view the replay map shows (what it believed), or null for the truth. */
+  replayView: number | null;
   fps: number;
 }
 
@@ -81,6 +83,7 @@ export function createUiStore(): Store<UiState> {
     historyView: null,
     historySource: "loading",
     replayOpen: false,
+    replayView: null,
     fps: 0,
   });
 }

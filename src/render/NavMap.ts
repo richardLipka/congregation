@@ -21,7 +21,7 @@ export type SocietySource = () => {
   /** Recorded history being replayed (shown while ui.replayOpen). */
   replay?: HistoryReplay | null;
 };
-import { mapColoring, replayColoring } from "./societyColors";
+import { mapColoring, replayMapColoring } from "./societyColors";
 import type { Reach } from "../sim/nav/reach";
 import { TrafficLayer } from "./TrafficLayer";
 import { ReplayLayer } from "./ReplayLayer";
@@ -621,12 +621,11 @@ export class NavMap {
   /** Recolour habitat markers when the map mode, the selection or the society changes. */
   private updateMarkerColors(ui: UiState, rp: HistoryReplay | null): void {
     if (rp) {
-      const key = `replay|${rp.version}|${ui.selected}`;
+      const view = ui.replayView;
+      const key = `replay|${rp.version}|${ui.selected}|${view}|${view !== null ? Math.floor(rp.day / 30) : ""}`;
       if (key === this.colorKey || !this.markerColors) return;
       this.colorKey = key;
-      this.applyColoring(
-        replayColoring(rp.owners, (p) => rp.index.polities[p]?.name ?? "?", ui.selected, rp.once),
-      );
+      this.applyColoring(replayMapColoring(rp, ui.selected, view));
       return;
     }
     const src = this.source?.();

@@ -995,6 +995,16 @@ button.link:hover {
 .replay-realm h4 {
   margin: 0;
 }
+.replay-realm h4 .toggle {
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  vertical-align: 1px;
+}
+.replay-realm h4 .toggle.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .replay-realm p {
   margin: 4px 0;
   font-size: 12px;

@@ -8,7 +8,7 @@ import { STARTER_SHIP, type ShipSpec } from "../sim/ship/spec";
 import { GOV, GOVERNMENTS, type Government } from "../sim/society/params";
 import { worldCheck } from "../sim/society/society";
 import { DAYS_PER_YEAR, HISTORY_YEARS, MONTH_DAYS, tOfDay, yearOfDay } from "./calendar";
-import { council, death, foundCourt, peopleYear, type Goal } from "./council";
+import { council, death, foundCourt, partnersOf, peopleYear, type Goal } from "./council";
 import { Lanes } from "./lanes";
 import { HIST } from "./params";
 import { People, T } from "./people";
@@ -27,6 +27,7 @@ import {
   type YearStats,
 } from "./record";
 import { TransferService } from "./transfer";
+import { hear, shipDays, type Intel } from "./news";
 import { declareWar, fleetArrives, siegeMonth, warMonth, type Fleet, type War } from "./war";
 
 /**
@@ -101,6 +102,16 @@ export interface Polity {
   navy: number;
   wars: Set<number>;
   truce: Map<number, number>;
+  /** Knowledge store: what this realm knows of others' navies (news.ts). */
+  intel: Map<number, Intel>;
+  /** Its own navy, month by month (so news of it can be as old as its voyage). */
+  navyLog: Float32Array;
+  navyLogMonth: number;
+  /** Its capital keeps long-range transmitters. */
+  radio: boolean;
+  /** Day its last war ended, and the day its court last planted a rumour. */
+  peaceDay: number;
+  rumourDay: number;
 }
 
 type EngineEvent = { kind: "arrive"; voyage: number };
@@ -162,6 +173,12 @@ export class HistoryEngine {
   private freeCount = 0;
   readonly near: Int32Array;
   readonly lanes: Lanes;
+  /** Days news takes along each lane (a merchant's voyage). */
+  readonly laneDays: Float32Array;
+  /** Radio log: day, polity, 1 (gained transmitters) or 0 (lost them). */
+  readonly radioLog: number[] = [];
+  /** Ships kept per habitat across the system (what realms assume of one another without news). */
+  navyPerHabitat = 0.3;
   private readonly laneBacklog: Float64Array;
   /** Day a lane may try to send a convoy again after no transfer was found. */
   private readonly laneRetry: Int32Array;
@@ -222,6 +239,8 @@ export class HistoryEngine {
     planMs: 0,
     sieges: 0,
     conquests: 0,
+    surprises: 0,
+    fleetPlans: 0,
   };
   /** Living people (ids), kept by council.ts. */
   readonly living: number[] = [];
@@ -257,6 +276,7 @@ export class HistoryEngine {
     const f = () => new Float64Array(n);
     this.owner = new Int32Array(n).fill(NONE);
     this.besieged = new Int32Array(n).fill(NONE);
+    this.pos = new Float64Array(n * 3);
     this.pop = f();
     this.peak = new Float32Array(n);
     this.settledDay = new Int32Array(n).fill(NONE);
@@ -313,6 +333,9 @@ export class HistoryEngine {
       }
     this.near = this.buildNeighbours();
     this.lanes = this.buildLanes();
+    this.laneDays = new Float32Array(this.lanes.count);
+    for (let k = 0; k < this.lanes.count; k++)
+      this.laneDays[k] = shipDays(this, this.lanes.a[k]!, this.lanes.b[k]!);
     this.laneBacklog = new Float64Array(this.lanes.count);
     this.laneRetry = new Int32Array(this.lanes.count);
     this.laneYear = new Float64Array(this.lanes.count);
@@ -453,6 +476,12 @@ export class HistoryEngine {
       navy: 1,
       wars: new Set(),
       truce: new Map(),
+      intel: new Map(),
+      navyLog: new Float32Array(48),
+      navyLogMonth: -1,
+      radio: false,
+      peaceDay: -1e9,
+      rumourDay: -1e9,
     };
     this.polities.push(p);
     return p;
@@ -1017,6 +1046,10 @@ export class HistoryEngine {
       if (pi !== pj) {
         const key = Math.min(pi, pj) * 1048576 + Math.max(pi, pj);
         this.contacts.set(key, (this.contacts.get(key) ?? 0) + Vm);
+        // Traders bring news, as old as their voyage.
+        const asOf = this.day - this.laneDays[k]!;
+        hear(this, this.polities[pi]!, this.polities[pj]!, asOf);
+        hear(this, this.polities[pj]!, this.polities[pi]!, asOf);
       }
       // The larger cargoes sail as convoys on real transfers when the window is open.
       // Cargo not taken by a convoy goes in small ships: the backlog stays near five months of trade.
@@ -1083,6 +1116,7 @@ export class HistoryEngine {
 
   /** A war fleet sails on a real transfer; returns its arrival day, or null if no transfer reaches. */
   sendFleet(from: number, to: number, polity: number, ships: number, fleet: number): number | null {
+    this.counters.fleetPlans++;
     const plan = this.plan(from, to, HIST.fleetTimeWeight);
     if (!plan) return null;
     this.addVoyage(2, from, to, polity, plan, fleet);
@@ -1096,7 +1130,41 @@ export class HistoryEngine {
 
   // ------------------------------------------------------------------ yearly
 
+  private posDay = -1;
+  private readonly pos: Float64Array;
+
+  /** Habitat positions today (computed at most once a day). */
+  positionsToday(): Float64Array {
+    if (this.posDay !== this.day) {
+      this.eph.positionsAt(tOfDay(this.day, this.days), this.pos);
+      this.posDay = this.day;
+    }
+    return this.pos;
+  }
+
+  /** Semi-major axis of a habitat's orbit (m). */
+  semiMajor(i: number): number {
+    return this.a[i]!;
+  }
+
+  /** Realms that trade with a realm (its neighbours in practice), most trade first. */
+  neighbourRealms(p: Polity): number[] {
+    return partnersOf(this, p.id).map(([q]) => q);
+  }
+
   private newYear(): void {
+    // What realms assume of a navy they have no news of: the system's ships per habitat.
+    {
+      let ships = 0;
+      let held = 0;
+      for (const p of this.polities)
+        if (p.ended < 0) {
+          ships += p.navy;
+          held += p.members.length;
+        }
+      for (const f of this.liveFleets) ships += f.ships;
+      if (held > 0) this.navyPerHabitat = ships / held;
+    }
     const r = this.rng;
     // A great solar storm: integrity lost falls with the square of the distance from the Sun.
     if (r.next() < HIST.stormChance) {
@@ -1222,6 +1290,7 @@ export class HistoryEngine {
       reign: Int32Array.from(this.reigns),
       diplo: Int32Array.from(this.diplo),
       battle: Int32Array.from(this.battles),
+      radio: Int32Array.from(this.radioLog),
     });
     const wars: WarRecord[] = this.wars.map((w) => ({
       id: w.id,
@@ -1237,6 +1306,8 @@ export class HistoryEngine {
       battles: w.battles,
       takenA: w.takenA,
       takenD: w.takenD,
+      misled: w.misled,
+      misledBy: w.misledBy,
     }));
     const polities: PolityRecord[] = this.polities.map((p) => ({
       id: p.id,

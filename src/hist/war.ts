@@ -3,6 +3,9 @@ import { NONE, type HistoryEngine, type Polity } from "./engine";
 import { HIST } from "./params";
 import { F, S, T } from "./people";
 import { DIPLO } from "./record";
+import { believedNavy, deceivedBy, hear, luredAgainst, newsAge, shipsOf } from "./news";
+import { partnersOf } from "./council";
+import { AU } from "../sim/constants";
 
 /**
  * War (history-engine-design.md §6, milestone 4). Polities keep navies built from their industry.
@@ -57,6 +60,9 @@ export interface War {
   /** War weariness of each side (0 → sues for peace near 1). */
   wearyA: number;
   wearyD: number;
+  /** The attacker went to war on old news (1) or a planted rumour (2), and who planted it. */
+  misled: number;
+  misledBy: number;
 }
 
 export interface Fleet {
@@ -69,6 +75,8 @@ export interface Fleet {
   to: number;
   arr: number;
   mission: "strike" | "defend";
+  /** Its drive plumes were seen at launch (the target knows it is coming). */
+  seen: boolean;
   /** At its target: holding it (defenders) or besieging since a day (attackers). */
   at: boolean;
   siegeSince: number;
@@ -89,13 +97,17 @@ function tech(e: HistoryEngine, p: Polity): number {
   return 0.6 + 0.8 * e.culture[p.capital]!;
 }
 
-/** Strength a realm and its allies could bring (for decisions). */
-function might(e: HistoryEngine, p: Polity, withAllies: boolean): number {
-  let m = (p.navy + 0.3 * p.members.length) * tech(e, p);
+/**
+ * Strength a realm and its allies could bring, as `by` believes it (`by` null: the truth). Holdings
+ * and tech are public; navies are known from news (news.ts).
+ */
+function might(e: HistoryEngine, p: Polity, withAllies: boolean, by: Polity | null = null): number {
+  const navy = (o: Polity) => (by ? believedNavy(e, by, o) : shipsOf(e, o));
+  let m = (navy(p) + 0.3 * p.members.length) * tech(e, p);
   if (withAllies)
     for (const a of p.allies) {
       const o = e.polities[a]!;
-      if (o.ended < 0) m += 0.5 * o.navy * tech(e, o);
+      if (o.ended < 0) m += 0.5 * navy(o) * tech(e, o);
     }
   return m;
 }
@@ -175,41 +187,67 @@ export function warCouncil(
     strike(e, p);
     return;
   }
-  // Declare war on a neighbour, a rival or the target of a grudge.
+  // Declare war on a neighbour, a rival or the target of a grudge; not soon after the last war.
   if (p.navy < 2 || p.ruler < 0) return;
+  if (day - p.peaceDay < HIST.peaceYears * YEAR) return;
   const candidates = new Set<number>();
   if (enemyGoal >= 0) candidates.add(enemyGoal);
   for (const q of p.embargo) candidates.add(q);
   for (const g of P.grudges(p.ruler, day).slice(0, 3)) {
     const q = P.polity[g]!;
-    if (q >= 0) candidates.add(q);
+    if (q >= 0 && P.opinion(p.ruler, g, day) < -40) candidates.add(q);
   }
-  for (const [q, d] of p.deals)
-    if (day - d < 15 * YEAR && e.polities[q]!.members.length <= p.members.length) candidates.add(q);
+  // Rumour says a realm has lost its fleet: an opportunity.
+  for (const q of p.intel.keys()) if (luredAgainst(e, p, q)) candidates.add(q);
+  // Ambition looks only at neighbours, and only from a realm of some size.
+  if (p.members.length >= HIST.ambitionMembers)
+    for (const [q, d] of p.deals)
+      if (day - d < 15 * YEAR && e.polities[q]!.members.length <= p.members.length) candidates.add(q);
   for (const qi of candidates) {
     const q = e.polities[qi]!;
     if (qi === p.id || q.ended >= 0 || q.ruler < 0 || p.allies.has(qi)) continue;
     if ((p.truce.get(qi) ?? -1) > day) continue;
-    const ratio = might(e, p, true) / Math.max(1e-6, might(e, q, true));
-    // Ambition alone needs the upper hand.
-    if (ratio < 1.3 && qi !== enemyGoal && !p.embargo.has(qi)) continue;
+    // The court weighs the enemy as it believes it to be.
+    const ratio = might(e, p, true) / Math.max(1e-6, might(e, q, true, p));
+    // Ambition alone needs a clear upper hand.
+    if (ratio < HIST.ambitionRatio && qi !== enemyGoal && !p.embargo.has(qi)) continue;
     const op = P.opinion(p.ruler, q.ruler, day);
     const cause: (typeof WAR_CAUSES)[number] =
       qi === enemyGoal ? "grudge" : p.embargo.has(qi) ? "embargo" : op < -30 ? "grudge" : "ambition";
     opts.push({
       u:
-        -1.1 +
+        HIST.warBase +
         0.35 * has(T.ambitious) +
         0.25 * has(T.bold) +
         0.3 * has(T.wrathful) +
         0.15 * has(T.cruel) -
         0.3 * has(T.cautious) -
         0.2 * has(T.content) +
-        (qi === enemyGoal ? 0.6 : 0) -
+        (qi === enemyGoal ? 0.6 : 0) +
+        (luredAgainst(e, p, qi) ? 0.8 : 0) -
         op / 200 +
         0.4 * Math.min(1.5, Math.log(ratio)) +
         P.skill(p.ruler, S.martial) / 60,
-      run: () => declareWar(e, p, q, cause),
+      run: () => {
+        const war = declareWar(e, p, q, cause);
+        if (!war) return;
+        // Was the court misled? It believed itself stronger than it truly was.
+        const truth = might(e, p, true) / Math.max(1e-6, might(e, q, true));
+        if (ratio >= 1.2 && truth < 0.85 * ratio) {
+          const src = deceivedBy(p, q.id);
+          war.misled = src >= 0 ? 2 : 1;
+          war.misledBy = src;
+          const months = Math.round(Math.min(newsAge(e, p, q), 999));
+          const ev = e.events[e.events.length - 1];
+          if (ev && ev.kind === "war" && ev.text.startsWith(`The ${war.name}`))
+            ev.text +=
+              src >= 0
+                ? `, deceived by rumours the ${e.polities[src]!.name} spread that the ${q.name} was weak`
+                : months < 999
+                  ? `, trusting news of the ${q.name}'s fleet ${months} months old`
+                  : `, never having had true news of the ${q.name}'s fleet`;
+        }
+      },
     });
   }
 }
@@ -246,6 +284,8 @@ export function declareWar(e: HistoryEngine, p: Polity, q: Polity, cause: WarCau
     takenD: 0,
     wearyA: 0,
     wearyD: 0,
+    misled: 0,
+    misledBy: NONE,
   };
   e.wars.push(war);
   p.wars.add(id);
@@ -274,7 +314,7 @@ export function declareWar(e: HistoryEngine, p: Polity, q: Polity, cause: WarCau
       if (ally.ended >= 0 || ally.ruler < 0 || war.sideA.has(ai) || war.sideD.has(ai)) continue;
       const op = lead.ruler >= 0 ? P.opinion(ally.ruler, lead.ruler, day) : 0;
       const chance =
-        0.25 +
+        0.4 +
         (P.has(ally.ruler, T.honourable) ? 0.35 : 0) +
         op / 200 -
         (P.has(ally.ruler, T.cautious) ? 0.15 : 0);
@@ -288,6 +328,36 @@ export function declareWar(e: HistoryEngine, p: Polity, q: Polity, cause: WarCau
         lead.allies.delete(ai);
         ally.allies.delete(lead.id);
         e.diplo.push(day, DIPLO.allianceBroken, lead.id, ai);
+      }
+    }
+  // Realms that fear or hate the attacker join the defence; those that hate the defender join the attack.
+  if (!["succession", "secession"].includes(cause))
+    for (const [side, foe, friend] of [
+      [war.sideD, p, q],
+      [war.sideA, q, p],
+    ] as const) {
+      if (foe.ruler < 0) continue;
+      for (const [ri] of partnersOf(e, friend.id).slice(0, 8)) {
+        const o = e.polities[ri]!;
+        if (o.ended >= 0 || o.ruler < 0 || o.wars.size > 0 || war.sideA.has(ri) || war.sideD.has(ri))
+          continue;
+        if (o.allies.has(foe.id) || (o.truce.get(foe.id) ?? -1) > day || o.navy < 2) continue;
+        const op = P.opinion(o.ruler, foe.ruler, day);
+        const fear =
+          side === war.sideD ? Math.min(1, foe.members.length / Math.max(1, 3 * o.members.length)) : 0;
+        const chance =
+          -0.1 -
+          op / 150 +
+          0.3 * fear +
+          (P.has(o.ruler, T.bold) ? 0.1 : 0) -
+          (P.has(o.ruler, T.cautious) ? 0.15 : 0);
+        if (e.rng.next() < chance * HIST.coalitionChance) {
+          side.add(ri);
+          o.wars.add(id);
+          o.embargo.add(foe.id);
+          foe.embargo.add(ri);
+          joined.push(ri);
+        }
       }
     }
   e.warLog.push(day, 0, id, p.id, q.id);
@@ -309,7 +379,7 @@ function sueForPeace(e: HistoryEngine, war: War, p: Polity): void {
   const theirs = mine ? war.wearyD : war.wearyA;
   const score = war.takenA - war.takenD;
   const winning = mine ? score > 0 : score < 0;
-  if (theirs < 0.45 && !winning) return;
+  if (theirs < HIST.acceptPeace && !winning) return;
   endWar(e, war, score > 1 ? 1 : score < -1 ? 2 : 3);
 }
 
@@ -329,7 +399,10 @@ export function endWar(e: HistoryEngine, war: War, outcome: number): void {
       pa.embargo.delete(d);
       pd.embargo.delete(a);
     }
-  for (const s of [...war.sideA, ...war.sideD]) e.polities[s]!.wars.delete(war.id);
+  for (const s of [...war.sideA, ...war.sideD]) {
+    e.polities[s]!.wars.delete(war.id);
+    e.polities[s]!.peaceDay = day;
+  }
   // Fleets go home; sieges are lifted.
   for (const f of [...e.liveFleets]) if (f.war === war.id) recall(e, f);
   // Tribute from the loser.
@@ -410,8 +483,33 @@ function strike(e: HistoryEngine, p: Polity): void {
   const ships = Math.max(1, Math.round(p.navy * 0.7));
   const f = launch(e, p, war, ships, base, best, "strike");
   if (!f) return;
-  // The target hears the drive plumes by radio the same day and may race a fleet there.
+  // Drive plumes are seen by habitats of the target's realm within sensor range; then it may race a
+  // fleet there. Unseen, the fleet is known only when it arrives.
   const q = e.polities[e.owner[best]!]!;
+  f.seen = sighted(e, q, base);
+  if (f.seen) hear(e, q, p, e.day);
+  if (f.seen) defend(e, q, war, best);
+}
+
+/** Whether any habitat of a realm sees a launch from a habitat today. */
+function sighted(e: HistoryEngine, q: Polity, from: number): boolean {
+  const pos = e.positionsToday();
+  const range = HIST.sensorAU * AU * tech(e, q);
+  const x = pos[from * 3]!;
+  const y = pos[from * 3 + 1]!;
+  const z = pos[from * 3 + 2]!;
+  const r2 = range * range;
+  for (const h of q.members) {
+    const dx = pos[h * 3]! - x;
+    const dy = pos[h * 3 + 1]! - y;
+    const dz = pos[h * 3 + 2]! - z;
+    if (dx * dx + dy * dy + dz * dz < r2) return true;
+  }
+  return false;
+}
+
+/** A realm sends its navy to defend (or relieve) one of its habitats. */
+function defend(e: HistoryEngine, q: Polity, war: number, best: number): void {
   if (q.navy >= 1) {
     let qb = q.capital;
     let qd = Infinity;
@@ -458,6 +556,7 @@ function launch(
     to,
     arr,
     mission,
+    seen: true,
     at: false,
     siegeSince: NONE,
     alive: true,
@@ -511,6 +610,13 @@ export function fleetArrives(e: HistoryEngine, fid: number): void {
       e.besieged[h] = f.id;
       f.siegeSince = e.day;
       e.counters.sieges++;
+      // A surprise: the realm learns of it now, and may send its navy to lift the siege.
+      if (!f.seen) {
+        const q = e.polities[owner]!;
+        hear(e, q, e.polities[f.polity]!, e.day);
+        e.counters.surprises++;
+        defend(e, q, war.id, h);
+      }
     }
   }
 }

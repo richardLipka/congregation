@@ -123,12 +123,34 @@ export const HIST = {
   /** Years of truce after a peace. */
   truceYears: 15,
   /** War weariness per year (× (1 + habitats lost), / the realm's size); a side gives up near 1. */
-  wearyRate: 0.12,
+  wearyRate: 0.05,
   maxWarYears: 30,
   /** Days an undefended habitat holds out (× (0.3 + integrity) × food; capitals × 1.5). */
   siegeDays: 240,
+  // ---------------------------------------------------------------- information (milestone 5)
+  /** Culture of a capital that keeps long-range transmitters (hears the system's radio). */
+  radioCulture: 0.7,
+  /** Half-life of a realm's trust in old news of a navy (years). */
+  newsHalfYears: 1.5,
+  /** Sensor range for drive plumes (AU, × the watching realm's tech). */
+  sensorAU: 0.25,
+  /** Days a planted rumour is believed against traders' news, and years between two plantings. */
+  rumourHoldDays: 240,
+  rumourYears: 8,
+  // ---------------------------------------------------------------- war scale
+  /** Years a realm keeps the peace after a war before it may declare another. */
+  peaceYears: 10,
+  /** Fewest habitats of a realm that goes to war out of ambition, and its believed edge in strength. */
+  ambitionMembers: 6,
+  ambitionRatio: 1.8,
+  /** Base utility of declaring war. */
+  warBase: -1.5,
+  /** Weariness one side must reach before it accepts the other's peace offer. */
+  acceptPeace: 0.7,
+  /** Scale of the chance that a neighbour joins a war on its own account. */
+  coalitionChance: 1,
   /** Most allies a ruler seeks. */
-  maxAllies: 4,
+  maxAllies: 5,
   /** Chance that a realm whose habitats broke away (or whose throne was claimed) goes to war over it. */
   secessionWar: 0.35,
   successionWar: 0.6,

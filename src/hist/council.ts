@@ -5,6 +5,7 @@ import { HIST } from "./params";
 import { COUNCIL_SEATS, EP, F, O, S, SEAT_SKILL, T } from "./people";
 import { DIPLO } from "./record";
 import { declareWar, warCouncil } from "./war";
+import { newsMonth, rumourOptions } from "./news";
 
 /**
  * People and their polities (history-engine-design.md §5, milestone 3): courts, succession, plots, and
@@ -378,6 +379,7 @@ export function council(e: HistoryEngine, p: Polity): void {
   const x = p.ruler;
   const has = (t: number) => (P.has(x, t) ? 1 : 0);
   const goal = (g: Goal) => (p.goals.includes(g) ? 1 : 0);
+  newsMonth(e, p);
 
   // Aggregates.
   let pop = 0;
@@ -517,6 +519,7 @@ export function council(e: HistoryEngine, p: Polity): void {
     });
   diplomacyOptions(e, p, opts, has, goal);
   warCouncil(e, p, opts, has, p.goalTarget, yearIncome);
+  rumourOptions(e, p, opts, has);
   if (p.ended >= 0) return;
 
   // Softmax: cautious rulers choose sharply, bold ones more on a whim.
@@ -731,7 +734,7 @@ function grantFreedom(e: HistoryEngine, p: Polity, h: number): void {
 let partnerCache: { src: Map<number, number>; by: Map<number, [number, number][]> } | null = null;
 
 /** The polities a polity traded with last year, most trade first. */
-function partnersOf(e: HistoryEngine, p: number): [number, number][] {
+export function partnersOf(e: HistoryEngine, p: number): [number, number][] {
   if (!partnerCache || partnerCache.src !== e.lastContacts) {
     const by = new Map<number, [number, number][]>();
     for (const [key, v] of e.lastContacts) {

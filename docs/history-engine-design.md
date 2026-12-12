@@ -28,6 +28,10 @@ Decisions taken with the author (December 2026):
 | Settlement pace | Set by the economy, not by a target curve. Collapses and crashes empty habitats, and outlying ones are harder to resettle, so a frontier persists |
 | Population | No target: whatever the model gives, flagged only when absurd |
 | Trade records | Larger convoys are recorded as ships on their real arcs; all trade is kept as yearly totals per lane |
+| Rumours | Both honest errors (growing with distance and the age of news) and lies planted on purpose by treacherous rulers and spymasters |
+| Knowledge in the replay | With a realm in focus, a "their view" switch colours the map by what that realm believed on that day, fading what it had not heard of lately |
+| Lasting frontier | Left to milestone 6: plagues, blights and bauble disasters empty habitats late in the history |
+| War scale | Fewer, bigger wars: fewer declarations, more coalitions, longer wars between large realms, so wars read as eras |
 
 ---
 
@@ -524,7 +528,7 @@ Each milestone ends with a run that produces a history and a replay to look at.
 
 Milestones 1–3 give a playable "history viewer" on their own. Each later milestone adds a system to it.
 
-**Status.** Milestones 1–4 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
+**Status.** Milestones 1–5 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
 
 Milestone 1, skeleton and replay:
 
@@ -611,9 +615,43 @@ Milestone 4, war (`war.ts`):
 - **Replay:** war fleets in red, wars of the realm in focus, a count of wars on the replay day, and
   epochs for the great wars.
 
+Milestone 5, information (`news.ts`):
+
+- **Knowledge stores:** each realm keeps what it knows of other realms' navies, with the day the news
+  is from and its source. Courts weigh an enemy as they believe it to be. Holdings, rulers, wars and
+  peace are public; navies are secret.
+- **Traders:** every month that trade flows along a lane between two realms, each hears true news of
+  the other, as old as a merchant's voyage. Each realm keeps four years of its navy's history so that
+  news can be old.
+- **Spymasters:** the court's spymaster sends couriers to enemies, rivals and embargoed realms. They
+  succeed more often with skill in intrigue.
+- **Guesses:** without fresh news, a court blends what it last heard (trust halves in 1.5 years) with a
+  guess from the realm's size. The guess has honest errors, larger with distance and for realms
+  without radio.
+- **Radio:** capitals of culture 0.7 or more keep long-range transmitters. They guess better and can
+  spread rumours. Gains and losses are recorded.
+- **Rumours:** treacherous courts and skilled spymasters plant lies by radio, every eight years at
+  most. They tell a realm that dislikes their enemy that the enemy has lost its fleet (a lure), or tell
+  their enemies that they are stronger than they are. Paranoid rulers rarely believe them, a caught
+  rumour is resented, and traders' news undoes a rumour after about eight months.
+- **Misjudged wars:** when a court goes to war believing itself much stronger than it is, the war is
+  marked, and the chronicle says why: news of the enemy's fleet so many months old, or rumours spread
+  by a third realm.
+- **Detection (from §6):** a launch is seen when a habitat of the target's realm lies within sensor
+  range (0.25 AU × tech). Only then does the defender race a fleet to meet it. An unseen fleet is
+  known when it starts its siege; the realm may then send its navy to lift the siege.
+- **Fewer, bigger wars:** after a war a realm keeps the peace for ten years. Ambition needs six
+  habitats and a believed edge of 1.8. Grudges need a strong dislike. Allies answer the call more
+  often, and neighbours that fear or hate a side join on their own (coalitions of up to about ten).
+  Weariness grows more slowly, and peace needs more of it.
+- **Replay "their view":** with a realm in focus, a switch colours the map as that realm knew it.
+  Realms that both keep transmitters see each other as they are. Others are shown as last heard from
+  traders (from the recorded lane trade) and faded by the age of the news. Realms never heard of are
+  marked. This is drawn from the recorded trade and radio, an approximation of the knowledge store.
+
 The default world records 800 years in about ten minutes (`npm run history`). The health report checks
-settlement, polities, collapses, convoys, coups, chronicle density, reign length, wars, conquests and
-war length. Information (milestone 5) is next: until then every realm knows the true state of the system.
+settlement, polities, collapses, convoys, coups, chronicle density, reign length, wars, wars begun on
+stale or false news, conquests and war length. Baubles (milestone 6) are next.
 
 ## 15. Open questions
 

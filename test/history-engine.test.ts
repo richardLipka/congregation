@@ -115,6 +115,47 @@ describe("history engine", () => {
     expect(healthChecks(index, arrays).length).toBeGreaterThan(5);
   });
 
+  it("keeps knowledge stores of news no newer than today, about others", () => {
+    let entries = 0;
+    for (const p of engine.polities) {
+      expect(p.intel.has(p.id)).toBe(false);
+      for (const [q, intel] of p.intel) {
+        entries++;
+        expect(q).toBeGreaterThanOrEqual(0);
+        expect(intel.asOf).toBeLessThanOrEqual(engine.day);
+        expect(intel.navy).toBeGreaterThanOrEqual(0);
+        if (intel.src >= 0) expect(intel.src).toBeLessThan(engine.polities.length);
+      }
+    }
+    expect(entries).toBeGreaterThan(0);
+    // Wars begun on a planted rumour name who planted it; others do not.
+    for (const w of index.wars) expect(w.misledBy >= 0).toBe(w.misled === 2);
+    // Transmitters are gained and lost in turn.
+    const last = new Map<number, number>();
+    for (let k = 0; k < arrays.radio.length; k += 3) {
+      const [p, on] = [arrays.radio[k + 1]!, arrays.radio[k + 2]!];
+      expect(on).toBe(last.get(p) === 1 ? 0 : 1);
+      last.set(p, on);
+    }
+  });
+
+  it("shows what a realm believed: its own habitats as they are, the rest as last heard", () => {
+    const rp = new HistoryReplay({ index, arrays });
+    rp.seek(rp.days - 1);
+    const held = [...rp.holdings()].sort((a, b) => b[1] - a[1]);
+    const focus = held[0]![0];
+    const b = rp.belief(focus);
+    for (let h = 0; h < index.count; h++) {
+      expect(rp.ownerAt(h, Math.floor(rp.day))).toBe(rp.owners[h]);
+      if (rp.owners[h] === focus) {
+        expect(b.owners[h]).toBe(focus);
+        expect(b.age[h]).toBe(0);
+      }
+      expect(b.owners[h]!).toBeGreaterThanOrEqual(-2);
+      if (b.owners[h]! >= 0 && b.age[h] === 0) expect(b.owners[h]).toBe(rp.owners[h]);
+    }
+  });
+
   it("records wars, battles and conquests consistently", () => {
     expect(index.wars.length).toBeGreaterThan(0);
     for (const w of index.wars) {

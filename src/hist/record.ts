@@ -27,9 +27,10 @@
  * | diplo         | i32  | diplomacy: day, kind (DIPLO), polity a, polity b                          |
  * | battle        | i32  | battles: day, habitat, war, attacker, defender, ships of each, losses of   |
  * |               |      | each, admiral of each, winner (0 attacker, 1 defender): 12 per battle     |
+ * | radio         | i32  | transmitters: day, polity, 1 gained or 0 lost (capitals that hear radio)  |
  */
 
-export const HISTORY_FORMAT = 3;
+export const HISTORY_FORMAT = 4;
 
 export const VOYAGE_KIND = ["colony", "merchant", "fleet"] as const;
 
@@ -60,6 +61,8 @@ export const DIPLO = {
   independence: 12,
   union: 13,
   marriageOnly: 14,
+  rumour: 15,
+  rumourFound: 16,
 } as const;
 export const DIPLO_LABEL = [
   "alliance",
@@ -77,6 +80,8 @@ export const DIPLO_LABEL = [
   "independence",
   "union of crowns",
   "marriage",
+  "planted a rumour with",
+  "caught rumours planted by",
 ];
 export type VoyageKind = (typeof VOYAGE_KIND)[number];
 
@@ -115,7 +120,8 @@ export type HistoryEventKind =
   | "war"
   | "battle"
   | "siege"
-  | "peace";
+  | "peace"
+  | "rumour";
 
 export interface HistoryEvent {
   day: number;
@@ -170,6 +176,10 @@ export interface WarRecord {
   battles: number;
   takenA: number;
   takenD: number;
+  /** Whether the attacker went to war on false news: 0 no, 1 on old news, 2 on a planted rumour. */
+  misled: number;
+  /** Who planted the rumour (−1: nobody). */
+  misledBy: number;
 }
 
 type SectionType = "u8" | "u16" | "i32" | "f32";
@@ -228,6 +238,7 @@ export interface HistoryArrays {
   reign: Int32Array;
   diplo: Int32Array;
   battle: Int32Array;
+  radio: Int32Array;
 }
 
 export interface HistoryData {
@@ -264,6 +275,7 @@ const SECTIONS: [keyof HistoryArrays, string, SectionType][] = [
   ["reign", "reign", "i32"],
   ["diplo", "diplo", "i32"],
   ["battle", "battle", "i32"],
+  ["radio", "radio", "i32"],
 ];
 
 const CTOR = { u8: Uint8Array, u16: Uint16Array, i32: Int32Array, f32: Float32Array } as const;

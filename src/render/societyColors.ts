@@ -2,6 +2,7 @@ import type { HabitatType } from "../sim/habitat";
 import type { Reach } from "../sim/nav/reach";
 import type { Reputation, StandingLabel } from "../sim/society/reputation";
 import type { Society } from "../sim/society/society";
+import type { HistoryReplay } from "../hist/replay";
 import { TYPE_COLOR } from "./colors";
 
 export type MapMode = "type" | "polity" | "prosperity" | "standing" | "plague" | "reach";
@@ -275,4 +276,73 @@ export function replayColoring(
     colorOf: (i) =>
       owners[i]! >= 0 ? (role.get(owners[i]!) ?? OTHER_SETTLED) : once?.[i] ? EMPTIED : UNSETTLED,
   };
+}
+
+/** Habitats a realm had never heard of, in "their view" of the replay. */
+export const UNHEARD = "#4b3d63";
+const FADE_TO = [0x14, 0x1a, 0x24];
+
+/** Mix a colour toward the map's background (0: as is, 1: background). */
+function fade(hex: string, f: number): string {
+  const v = parseInt(hex.slice(1), 16);
+  const c = [(v >> 16) & 255, (v >> 8) & 255, v & 255].map((x, k) => Math.round(x + (FADE_TO[k]! - x) * f));
+  return `#${((c[0]! << 16) | (c[1]! << 8) | c[2]!).toString(16).padStart(6, "0")}`;
+}
+
+/**
+ * "Their view": the map as a realm believed it on the replay day. Habitats are coloured by the owner
+ * it last heard of, faded by the age of that news; habitats of realms it had no news of are marked.
+ */
+export function beliefColoring(
+  believed: Int32Array,
+  age: Float32Array,
+  names: (polity: number) => string,
+  focus: number,
+): MapColoring {
+  const count = new Map<number, number>();
+  let unheard = 0;
+  let stale = 0;
+  for (let i = 0; i < believed.length; i++) {
+    const o = believed[i]!;
+    if (o >= 0) count.set(o, (count.get(o) ?? 0) + 1);
+    if (o === -2) unheard++;
+    else if (o >= 0 && age[i]! > 365) stale++;
+  }
+  const role = new Map<number, string>();
+  const legend: LegendItem[] = [];
+  const ranked = [...count].sort((a, b) => b[1] - a[1]).map(([p]) => p);
+  const shown = [focus, ...ranked.filter((p) => p !== focus).slice(0, 2)].filter((p) => count.has(p));
+  shown.forEach((p, k) => {
+    role.set(p, POLITY_SLOTS[k]!);
+    legend.push({ label: `${names(p)} (${count.get(p)})`, color: POLITY_SLOTS[k]!, polity: p });
+  });
+  if (count.size > shown.length)
+    legend.push({ label: `Other polities (${count.size - shown.length})`, color: OTHER_SETTLED });
+  if (stale)
+    legend.push({ label: `News over a year old (${stale}, faded)`, color: fade(OTHER_SETTLED, 0.55) });
+  if (unheard) legend.push({ label: `Never heard of (${unheard})`, color: UNHEARD });
+  legend.push({ label: "Unsettled", color: UNSETTLED });
+  return {
+    legend,
+    colorOf: (i) => {
+      const o = believed[i]!;
+      if (o === -2) return UNHEARD;
+      if (o < 0) return UNSETTLED;
+      const c = role.get(o) ?? OTHER_SETTLED;
+      const g = age[i]!;
+      return g > 30 ? fade(c, Math.min(0.7, g / (5 * 365))) : c;
+    },
+  };
+}
+
+/** The replay map: the truth, or what one realm believed. */
+export function replayMapColoring(
+  rp: HistoryReplay,
+  selected: number | null,
+  view: number | null,
+): MapColoring {
+  const names = (p: number) => rp.index.polities[p]?.name ?? "?";
+  if (view === null) return replayColoring(rp.owners, names, selected, rp.once);
+  const b = rp.belief(view);
+  return beliefColoring(b.owners, b.age, names, view);
 }

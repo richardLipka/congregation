@@ -4,7 +4,7 @@ import { DAYS_PER_YEAR, formatHistoryDate } from "../hist/calendar";
 import { REIGN_END } from "../hist/record";
 import { loadReplay, type HistoryReplay } from "../hist/replay";
 import { GOV, type Government } from "../sim/society/params";
-import { replayColoring } from "../render/societyColors";
+import { replayMapColoring } from "../render/societyColors";
 import { worldCheck } from "../sim/society/society";
 import { useTicker } from "./App";
 import type { UiState } from "./store";
@@ -59,13 +59,14 @@ export function ReplayPanel({
   }, [game]);
   const rp = game.replay;
   const version = rp?.version ?? 0;
+  const view = ui.replayView;
+  const month = view !== null && rp ? Math.floor(rp.day / 30) : 0;
   const coloring = useMemo(
-    () =>
-      rp ? replayColoring(rp.owners, (p) => rp.index.polities[p]?.name ?? "?", ui.selected, rp.once) : null,
-    [rp, version, ui.selected], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (rp ? replayMapColoring(rp, ui.selected, view) : null),
+    [rp, version, ui.selected, view, month], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const epochs = useMemo(() => rp?.epochs() ?? [], [rp]);
-  const close = () => game.store.set({ replayOpen: false });
+  const close = () => game.store.set({ replayOpen: false, replayView: null });
 
   if (!rp)
     return (
@@ -174,6 +175,11 @@ export function ReplayPanel({
               Wars <b>{rp.warsNow()}</b>
             </span>
           </div>
+          {view !== null && (
+            <p className="sub" data-testid="replay-view">
+              The map as the <b>{rp.index.polities[view]!.name}</b> knew it
+            </p>
+          )}
           <ul className="map-legend">
             {coloring?.legend.map((l) => (
               <li key={l.label}>
@@ -205,7 +211,12 @@ export function ReplayPanel({
             </p>
           )}
         </div>
-        <RealmView rp={rp} polity={focusPolity(rp, selOwner)} />
+        <RealmView
+          rp={rp}
+          polity={focusPolity(rp, selOwner)}
+          view={view}
+          setView={(v) => game.store.set({ replayView: v })}
+        />
         <ol className="replay-events" data-testid="replay-events">
           {rp.eventsUntilNow(6).map((e, k) => (
             <li key={k}>
@@ -237,7 +248,17 @@ function focusPolity(rp: HistoryReplay, selOwner: number): number {
 const yearOf = (day: number) => Math.floor(day / DAYS_PER_YEAR);
 
 /** A polity on the replay day: government, ruler (traits, age, reign), allies and past rulers. */
-function RealmView({ rp, polity }: { rp: HistoryReplay; polity: number }) {
+function RealmView({
+  rp,
+  polity,
+  view,
+  setView,
+}: {
+  rp: HistoryReplay;
+  polity: number;
+  view: number | null;
+  setView: (v: number | null) => void;
+}) {
   if (polity < 0) return <div className="replay-realm" />;
   const p = rp.index.polities[polity]!;
   const held = rp.holdings().get(polity) ?? 0;
@@ -249,7 +270,17 @@ function RealmView({ rp, polity }: { rp: HistoryReplay; polity: number }) {
   const title = rp.rulerTitle(polity);
   return (
     <div className="replay-realm" data-testid="replay-realm">
-      <h4>{p.name}</h4>
+      <h4>
+        {p.name}{" "}
+        <button
+          className={view === polity ? "toggle on" : "toggle"}
+          onClick={() => setView(view === polity ? null : polity)}
+          title="Colour the map by what this realm knew: news fades with age, and realms it never heard of are marked"
+          data-testid="replay-their-view"
+        >
+          {view === polity ? "The truth" : "Their view"}
+        </button>
+      </h4>
       <div className="sub">
         {GOV[p.gov as Government]?.label ?? p.gov} · founded in year {yearOf(p.founded)} · {held} habitat
         {held === 1 ? "" : "s"}
