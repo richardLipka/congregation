@@ -55,6 +55,9 @@ try {
           `${s.abandoned} abandoned · ${s.people} people · ${s.successions} succ · ${s.coups} coups · ` +
           `${s.wars} wars · ${s.battles} battles · ${s.conquests} taken · ` +
           `${s.hauls} hauls · ${s.sick} sick · ${s.mapped} mapped · ${fmtN(s.plagueDeaths)} plague dead · ` +
+          `${engine.faiths.list.length} faiths · ${engine.guilds.living().length} guilds · ` +
+          `${engine.outlaws.living().length} bands · ${engine.scholars.academies.filter((a) => a.ended < 0).length} academies · ` +
+          `${engine.scholars.ais.filter((a) => a.state === 1).length} minds awake · ` +
           `${s.inFlight} ships in flight · ${(engine.day / Math.max(sec, 1e-3)).toFixed(0)} days/s · ` +
           `plans ${engine.counters.plans} (${(engine.counters.planMs / 1000).toFixed(0)} s)`,
       );

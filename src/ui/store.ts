@@ -43,6 +43,8 @@ export interface UiState {
   replayView: number | null;
   /** The replay map marks habitats with an outbreak of plague. */
   replayPlague: boolean;
+  /** Colour the replay map by faith. */
+  replayFaith: boolean;
   fps: number;
 }
 
@@ -87,6 +89,7 @@ export function createUiStore(): Store<UiState> {
     replayOpen: false,
     replayView: null,
     replayPlague: false,
+    replayFaith: false,
     fps: 0,
   });
 }

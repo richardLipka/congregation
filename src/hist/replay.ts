@@ -6,8 +6,13 @@ import type { Government } from "../sim/society/params";
 import { DAYS_PER_YEAR, tOfDay, yearOfDay } from "./calendar";
 import { EPITHETS, FATES, TRAITS } from "./people";
 import {
+  AI_GOALS,
+  AI_TEMPERS,
+  GUILD_KINDS,
+  SCHOLAR_LOG,
   decodePop,
   historyDir,
+  type AiRecord,
   unpackArrays,
   type HistoryData,
   type HistoryEvent,
@@ -15,6 +20,8 @@ import {
   type HistoryIndex,
   type WarRecord,
 } from "./record";
+
+const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Days between stored ownership snapshots (for fast seeking backwards). */
 const SNAP_DAYS = 3650;
@@ -460,6 +467,81 @@ export class HistoryReplay {
     }
     this.sickCache = { month, set };
     return set;
+  }
+
+  private faithNow: { day: number; ptr: number; of: Int32Array } | null = null;
+
+  /** Faith of every habitat on the replay day (−1: none). */
+  faiths(): Int32Array {
+    const log = this.data.arrays.faithLog ?? new Int32Array(0);
+    const day = Math.floor(this.day);
+    if (!this.faithNow || day < this.faithNow.day)
+      this.faithNow = { day: 0, ptr: 0, of: new Int32Array(this.index.count).fill(-1) };
+    const f = this.faithNow;
+    while (f.ptr < log.length && log[f.ptr]! <= day) {
+      f.of[log[f.ptr + 1]!] = log[f.ptr + 2]!;
+      f.ptr += 3;
+    }
+    f.day = day;
+    return f.of;
+  }
+
+  /** Official faith of a realm on the replay day (−1: none). */
+  realmFaith(polity: number): number {
+    const log = this.data.arrays.faithRealm ?? new Int32Array(0);
+    let f = -1;
+    for (let k = 0; k < log.length && log[k]! <= this.day; k += 3) if (log[k + 1] === polity) f = log[k + 2]!;
+    return f;
+  }
+
+  /** Faiths followed somewhere on the replay day. */
+  faithsNow(): number {
+    const seen = new Set<number>();
+    const of = this.faiths();
+    for (let i = 0; i < of.length; i++) if (of[i]! >= 0 && this.owners[i]! >= 0) seen.add(of[i]!);
+    return seen.size;
+  }
+
+  /** What else is at a habitat on the replay day: an academy, a guild hall, an outlaw base, an old mind. */
+  actorsAt(h: number): string[] {
+    const d = this.day;
+    const alive = (from: number, to: number) => from <= d && (to < 0 || to > d);
+    const out: string[] = [];
+    const ix = this.index;
+    for (const a of ix.academies ?? [])
+      if (a.habitat === h && alive(a.founded, a.ended)) out.push(cap(a.name));
+    for (const g of ix.guilds ?? [])
+      if (g.home === h && alive(g.founded, g.ended)) out.push(`Hall of ${g.name} (${GUILD_KINDS[g.kind]})`);
+    for (const b of ix.bands ?? [])
+      if (b.base === h && alive(b.founded, b.ended))
+        out.push(`Base of ${b.name}${b.kind === 1 ? ", slave hunters" : ""}`);
+    for (const a of ix.ais ?? [])
+      if (a.habitat === h && a.found <= d)
+        out.push(`${cap(a.name)}, a mind of an earlier Occupation: ${this.aiState(a)}`);
+    return out;
+  }
+
+  /** State of an old mind on the replay day, from the scholar log. */
+  private aiState(a: AiRecord): string {
+    const log = this.data.arrays.scholarLog ?? new Int32Array(0);
+    let s = "dormant";
+    for (let k = 0; k < log.length && log[k]! <= this.day; k += 5) {
+      if (log[k + 2] !== a.id || log[k + 1]! < SCHOLAR_LOG.indexOf("core found")) continue;
+      const kind = SCHOLAR_LOG[log[k + 1]!];
+      if (kind === "core woke") s = `awake, ${AI_TEMPERS[a.temper]}, seeking to ${AI_GOALS[a.goal]}`;
+      else if (kind === "AI slept") s = "asleep";
+      else if (kind === "AI sealed") s = "sealed";
+      else if (kind === "AI destroyed") s = "destroyed";
+    }
+    return s;
+  }
+
+  /** Guilds with a hall in a realm on the replay day. */
+  guildsOf(polity: number): string[] {
+    const d = this.day;
+    return (this.index.guilds ?? [])
+      .filter((g) => g.founded <= d && (g.ended < 0 || g.ended > d) && this.owners[g.home] === polity)
+      .map((g) => g.name);
   }
 
   /** Wars a polity is fighting on the replay day. */

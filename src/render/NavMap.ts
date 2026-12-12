@@ -623,11 +623,12 @@ export class NavMap {
     if (rp) {
       const view = ui.replayView;
       const plague = ui.replayPlague;
-      const monthly = view !== null || plague ? Math.floor(rp.day / 30) : "";
-      const key = `replay|${rp.version}|${ui.selected}|${view}|${plague}|${monthly}`;
+      const faith = ui.replayFaith;
+      const monthly = view !== null || plague || faith ? Math.floor(rp.day / 30) : "";
+      const key = `replay|${rp.version}|${ui.selected}|${view}|${plague}|${faith}|${monthly}`;
       if (key === this.colorKey || !this.markerColors) return;
       this.colorKey = key;
-      this.applyColoring(replayMapColoring(rp, ui.selected, view, plague));
+      this.applyColoring(replayMapColoring(rp, ui.selected, view, plague, faith));
       return;
     }
     const src = this.source?.();

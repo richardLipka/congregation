@@ -31,7 +31,16 @@ const ORDINAL = [
   "Last",
 ];
 
-export const WAR_CAUSES = ["ambition", "grudge", "refusal", "succession", "secession", "embargo"] as const;
+export const WAR_CAUSES = [
+  "ambition",
+  "grudge",
+  "refusal",
+  "succession",
+  "secession",
+  "embargo",
+  "faith",
+  "liberation",
+] as const;
 export type WarCause = (typeof WAR_CAUSES)[number];
 /** How a war ended: attackers won, defenders won, white peace, or one side was gone. */
 export const WAR_OUTCOMES = [
@@ -200,6 +209,26 @@ export function warCouncil(
   }
   // Rumour says a realm has lost its fleet: an opportunity.
   for (const q of p.intel.keys()) if (luredAgainst(e, p, q)) candidates.add(q);
+  // Faith: a zealous ruler of a faith that converts others turns on neighbours of another faith; a faith
+  // that abhors slavery, on neighbours that buy slaves.
+  const holy = new Set<number>();
+  const freeing = new Set<number>();
+  if (p.faith >= 0)
+    for (const [q, d] of p.deals) {
+      const o = e.polities[q]!;
+      if (o.ended >= 0 || day - d > 15 * YEAR) continue;
+      if (
+        (P.has(p.ruler, T.zealous) || P.has(p.ruler, T.traditional)) &&
+        e.faiths.is(p.faith, "others", 1) &&
+        o.faith >= 0 &&
+        o.faith !== p.faith
+      )
+        holy.add(q);
+      if (e.faiths.is(p.faith, "slavery", 1) && day - o.slaverDay < 10 * YEAR && !P.has(p.ruler, T.cynical))
+        freeing.add(q);
+    }
+  for (const q of holy) candidates.add(q);
+  for (const q of freeing) candidates.add(q);
   // Ambition looks only at neighbours, and only from a realm of some size.
   if (p.members.length >= HIST.ambitionMembers)
     for (const [q, d] of p.deals)
@@ -211,10 +240,21 @@ export function warCouncil(
     // The court weighs the enemy as it believes it to be.
     const ratio = might(e, p, true) / Math.max(1e-6, might(e, q, true, p));
     // Ambition alone needs a clear upper hand.
-    if (ratio < HIST.ambitionRatio && qi !== enemyGoal && !p.embargo.has(qi)) continue;
+    const believer = (holy.has(qi) || freeing.has(qi)) && ratio >= 1;
+    if (ratio < HIST.ambitionRatio && qi !== enemyGoal && !p.embargo.has(qi) && !believer) continue;
     const op = P.opinion(p.ruler, q.ruler, day);
     const cause: (typeof WAR_CAUSES)[number] =
-      qi === enemyGoal ? "grudge" : p.embargo.has(qi) ? "embargo" : op < -30 ? "grudge" : "ambition";
+      qi === enemyGoal
+        ? "grudge"
+        : freeing.has(qi)
+          ? "liberation"
+          : holy.has(qi)
+            ? "faith"
+            : p.embargo.has(qi)
+              ? "embargo"
+              : op < -30
+                ? "grudge"
+                : "ambition";
     opts.push({
       u:
         HIST.warBase +
@@ -225,7 +265,9 @@ export function warCouncil(
         0.3 * has(T.cautious) -
         0.2 * has(T.content) +
         (qi === enemyGoal ? 0.6 : 0) +
-        (luredAgainst(e, p, qi) ? 0.8 : 0) -
+        (luredAgainst(e, p, qi) ? 0.8 : 0) +
+        (cause === "faith" ? 0.5 : 0) +
+        (cause === "liberation" ? 0.5 + 0.3 * has(T.merciful) : 0) -
         op / 200 +
         0.4 * Math.min(1.5, Math.log(ratio)) +
         P.skill(p.ruler, S.martial) / 60,
@@ -265,7 +307,11 @@ export function declareWar(e: HistoryEngine, p: Polity, q: Polity, cause: WarCau
       ? `War of the ${e.hname(p.capital)} Succession`
       : cause === "secession"
         ? `${e.hname(q.capital)} War of Independence`
-        : `${e.hname(q.capital)} War`;
+        : cause === "faith"
+          ? `Holy War of ${e.hname(q.capital)}`
+          : cause === "liberation"
+            ? `${e.hname(q.capital)} War of Liberation`
+            : `${e.hname(q.capital)} War`;
   const nth = (e.warNames.get(base) ?? 0) + 1;
   e.warNames.set(base, nth);
   const name = nth > 1 ? `${ORDINAL[Math.min(nth, ORDINAL.length) - 1]} ${base}` : base;
@@ -366,7 +412,7 @@ export function declareWar(e: HistoryEngine, p: Polity, q: Polity, cause: WarCau
   if (big)
     e.event(
       "war",
-      `The ${war.name} begins: the ${p.name} declares war on the ${q.name}${joined.length ? ` (${joined.length} allies join)` : ""}`,
+      `The ${war.name} begins: the ${p.name} declares war on the ${q.name}${cause === "faith" ? ` to bring it ${e.faiths.list[p.faith]?.name ?? "the true faith"}` : cause === "liberation" ? " to free the people it holds in bondage" : ""}${joined.length ? ` (${joined.length} allies join)` : ""}`,
       [q.capital, p.capital],
       [p.id, q.id, ...joined],
       [p.ruler, q.ruler],

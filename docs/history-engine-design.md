@@ -528,7 +528,7 @@ Each milestone ends with a run that produces a history and a replay to look at.
 
 Milestones 1–3 give a playable "history viewer" on their own. Each later milestone adds a system to it.
 
-**Status.** Milestones 1–6 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
+**Status.** Milestones 1–7 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
 
 Milestone 1, skeleton and replay:
 
@@ -682,15 +682,66 @@ Milestone 6, baubles, finds and plague (`baubles.ts`, `plague.ts`):
   spreads along lanes and with arriving ships, mutates on long chains, and leaves immunity for
   decades. Culture lowers lethality. Rulers quarantine stricken habitats (no trade, angry people) and
   blame the realm a plague came from.
-- **Replay:** selecting a bauble shows the atlas (open or closed, openings 40 years either side, the
-  best map's confidence over the history, who holds maps, finds). A plague switch marks stricken
+- **Replay:** selecting a bauble shows the atlas (open or closed, its openings of the last 80 years, the
+  best map's confidence up to that year, who holds maps, finds). Like every view, it shows nothing of
+  the days after the replay date. A plague switch marks stricken
   habitats. Expeditions fly in cyan, realms list the artifacts they hold, and the deadliest plagues are
   epochs.
 
+Milestone 7, other actors (`faith.ts`, `guilds.ts`, `outlaws.ts`, `scholars.ts`):
+
+- **Faiths:** the cradles land with two or three faiths, each a name and five doctrines. Baubles are
+  gifts to mine or sacred. Old minds are tools, gods or demons. Slavery is allowed or abhorred. The long
+  leaf is blessed or forbidden. Other faiths are tolerated or to be converted.
+  - Every habitat follows one faith with a devotion. Its lanes, and its realm's official faith, press on
+    it monthly; colonists carry their faith.
+  - A realm's faith is its ruler's. A ruler may convert to the faith of the many, unless zealous or
+    traditional.
+  - Charismatic, zealous courtiers preach schisms that turn a doctrine, and cults grow around baubles
+    that open often.
+  - Zealous rulers persecute other faiths. Rulers whose faith converts others wage holy wars on
+    neighbours of another faith, and faiths that abhor slavery wage wars of liberation on realms that buy
+    slaves.
+  - Faiths that hold baubles sacred send no expeditions.
+- **Guilds:** guilds grow at the richest habitats of realms of five or more: mining consortia where good
+  maps are held, shipyards, bone-readers' guilds, cartels (not under faiths that forbid the leaf), and
+  shipping houses.
+  - They take a cut of their home's yield, more with a charter (a monopoly a ruler sells).
+  - They lend at interest, and buy maps for their hosts.
+  - A realm that cannot pay, or will not, defaults: the guild backs a pretender (the ruler's legitimacy
+    falls).
+  - A guild rich beyond its host may take its home and weakly loyal neighbours, and rule them as a
+    company (a syndicate polity with a court of its own).
+- **Outlaws:** exiles and deserters of restless or beaten realms take an empty habitat or bare rock in
+  reach as a pirate base. Pirates plunder and raid convoys within 2.5 km/s, and take the hauls of
+  expeditions passing by.
+  - Where the faith allows slavery and the ruler is cruel or greedy, slave hunters rise instead. Such
+    rulers may also send raiders themselves.
+  - Captives are sold as forced labour to realms whose faith allows it: more people and industry there,
+    lasting grudges with the victims, and refugees who join the pirates. The chronicle names it as a
+    cruelty.
+  - Realms hunt bands that raid them, hire pirates with letters of marque in war, and pirate bands close
+    together may join as a confederacy that rules its bases.
+- **Scholars:** academies grow at large, learned capitals whose courts fund learning (one per 40
+  habitats). They raise the culture around them, decipher forgotten technology sooner, and train
+  physicians (plague is 30 % less lethal in their realm). They keep archives of the realm's maps (giving
+  back what it loses) and sell copies. Traditional or zealous rulers may burn them.
+- **Old minds:** at most 40 dormant cores come out of baubles: brought home by miners, or stirred when a
+  bauble wakes. Scholars wake them on purpose.
+  - Each has a goal (preserve its bauble, rebuild a lost network, study humans, sleep again) and a temper
+    (benign, indifferent, hostile).
+  - Benign minds trade knowledge for service and steward their habitats. Hostile ones sabotage and
+    spread machine plague. A guardian destroys expeditions to its bauble.
+  - Faiths that hold old minds gods worship them (a new faith); realms that fear them seal or destroy
+    them at a great cost, and a failed sealing burns the habitat.
+- **Replay:** a faith switch colours the map by faith. A selected habitat shows its faith, academy,
+  guild hall, outlaw base or old mind, and a realm shows its faith and guilds.
+
 The default world records 800 years in about half an hour (`npm run history`). The health report checks
 settlement, polities, collapses, convoys, coups, chronicle density, reign length, wars, wars begun on
-stale or false news, conquests, war length, bauble mapping, expeditions, finds and plague. Other actors
-(milestone 7) are next.
+stale or false news, conquests, war length, bauble mapping, expeditions, finds, plague, faiths, holy wars,
+guilds, company states, raids, slave raids, academies and old minds. Game integration (milestone 8) is
+next.
 
 ## 15. Open questions
 

@@ -8,6 +8,9 @@ import { declareWar, warCouncil } from "./war";
 import { newsMonth, rumourOptions } from "./news";
 import { expeditionOptions } from "./baubles";
 import { stricken } from "./plague";
+import { guildOptions } from "./guilds";
+import { outlawOptions } from "./outlaws";
+import { aiOptions } from "./scholars";
 
 /**
  * People and their polities (history-engine-design.md §5, milestone 3): courts, succession, plots, and
@@ -530,6 +533,9 @@ export function council(e: HistoryEngine, p: Polity): void {
   warCouncil(e, p, opts, has, p.goalTarget, yearIncome);
   rumourOptions(e, p, opts, has);
   expeditionOptions(e, p, opts, has, yearIncome);
+  guildOptions(e, p, opts, has, yearIncome);
+  outlawOptions(e, p, opts, has, yearIncome);
+  aiOptions(e, p, opts, has, yearIncome);
   // Quarantine the stricken habitats: no trade in or out, and angry people.
   const sick = stricken(e, p);
   if (sick > 0 && p.quarantineUntil < day)

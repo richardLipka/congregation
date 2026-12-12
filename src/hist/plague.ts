@@ -1,6 +1,7 @@
 import { DAYS_PER_YEAR } from "./calendar";
 import { NONE, type HistoryEngine } from "./engine";
 import { HIST } from "./params";
+import { hasAcademy } from "./scholars";
 
 /**
  * Plague (history-engine-design.md §9.4, milestone 6). Pathogens live in some bauble layers; miners
@@ -103,7 +104,7 @@ export function plagueMonth(e: HistoryEngine, h: number): void {
   const s = P.strains[st[0]!]!;
   let [, S, E, I, R] = st as unknown as number[];
   // Physicians: culture lowers lethality.
-  const leth = s.lethality * (1.2 - 0.7 * e.culture[h]!);
+  const leth = s.lethality * (1.2 - 0.7 * e.culture[h]!) * (hasAcademy(e, e.owner[h]!) ? 0.7 : 1);
   let dead = 0;
   let peakI = I!;
   for (let d = 0; d < 30; d++) {

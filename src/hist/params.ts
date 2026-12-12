@@ -190,4 +190,36 @@ export const HIST = {
   civilMinMembers: 4,
   /** …with this chance (× how divided the court is). */
   civilChance: 0.35,
+
+  // Other actors (milestone 7).
+  /** Monthly chance a habitat's faith yields to a neighbour's (× its devotion); yearly chance of a
+   * prophet (per charismatic, zealous courtier), of persecution (per zealous ruler) and of a bauble cult. */
+  conversion: 0.04,
+  prophetChance: 0.0015,
+  persecution: 0.05,
+  cultChance: 0.0004,
+  /** Guilds: yearly chance a realm grows one; their cut of a habitat's yield; yearly decay of their
+   * wealth; interest; a debt of this many yearly incomes is a default; wealth (× the host's income)
+   * that lets a guild take its home. */
+  guildChance: 0.03,
+  guildCut: 0.01,
+  guildDecay: 0.05,
+  loanInterest: 0.08,
+  defaultIncomes: 3,
+  companyWealth: 3,
+  /** Outlaws: yearly chance a realm spawns a band (× unrest and defeat); their reach (m/s); monthly
+   * chance of a raid; chance pirates take an expedition's haul; ships that make a confederacy. */
+  bandChance: 0.03,
+  raidDv: 2500,
+  raidChance: 0.25,
+  interceptChance: 0.15,
+  confederacyShips: 25,
+  /** Scholars: culture an academy needs; yearly chance a hostile ruler burns one (× hostility). AIs:
+   * most over a history, and chance an expedition's haul holds a core, or a waking stirs one. */
+  academyCulture: 0.6,
+  academyMembers: 4,
+  burnChance: 0.01,
+  aiMax: 40,
+  coreChance: 0.004,
+  wakeCore: 0.3,
 } as const;

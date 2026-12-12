@@ -49,6 +49,12 @@ test("replay of the recorded history: timeline, epochs and ships in flight", asy
   await page.getByTestId("replay-plague").click();
   await expect(page.getByTestId("replay-plague")).toHaveClass(/on/);
   await page.getByTestId("replay-plague").click();
+  // Faiths colour the map, and a realm names its faith.
+  await page.getByTestId("replay-faith").click();
+  await expect(page.getByTestId("replay-faith")).toHaveClass(/on/);
+  await expect(page.locator(".map-legend")).toContainText(/Other faiths|Unsettled/);
+  await page.getByTestId("replay-faith").click();
+  await expect(page.getByTestId("replay-realm-faith")).toContainText("Faith:");
 
   // Closing returns to the live game.
   await page.getByTestId("replay-close").click();

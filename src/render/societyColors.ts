@@ -336,15 +336,52 @@ export function beliefColoring(
 }
 
 /** The replay map: the truth, or what one realm believed; optionally with plague marked. */
+/**
+ * Faiths on the replay day: the selected habitat's faith (or the largest three by habitats) in the
+ * categorical slots, other faiths grey, unsettled dark.
+ */
+export function faithColoring(
+  faiths: Int32Array,
+  owners: Int32Array,
+  names: (faith: number) => string,
+  selected: number | null,
+): MapColoring {
+  const count = new Map<number, number>();
+  for (let i = 0; i < faiths.length; i++)
+    if (owners[i]! >= 0 && faiths[i]! >= 0) count.set(faiths[i]!, (count.get(faiths[i]!) ?? 0) + 1);
+  const sel = selected !== null && owners[selected]! >= 0 ? faiths[selected]! : -1;
+  const ranked = [...count].sort((a, b) => b[1] - a[1]).map(([f]) => f);
+  const shown = sel >= 0 ? [sel, ...ranked.filter((f) => f !== sel).slice(0, 2)] : ranked.slice(0, 3);
+  const role = new Map<number, string>();
+  const legend: LegendItem[] = shown.map((f, k) => {
+    role.set(f, POLITY_SLOTS[k]!);
+    return { label: `${names(f)} (${count.get(f) ?? 0})`, color: POLITY_SLOTS[k]! };
+  });
+  if (count.size > shown.length)
+    legend.push({ label: `Other faiths (${count.size - shown.length})`, color: OTHER_SETTLED });
+  legend.push({ label: "Unsettled", color: UNSETTLED });
+  return {
+    legend,
+    colorOf: (i) => (owners[i]! >= 0 ? (role.get(faiths[i]!) ?? OTHER_SETTLED) : UNSETTLED),
+  };
+}
+
 export function replayMapColoring(
   rp: HistoryReplay,
   selected: number | null,
   view: number | null,
   plague = false,
+  faith = false,
 ): MapColoring {
   const names = (p: number) => rp.index.polities[p]?.name ?? "?";
   let c: MapColoring;
-  if (view === null) c = replayColoring(rp.owners, names, selected, rp.once);
+  if (faith) {
+    const fnames = (f: number) => {
+      const n = rp.index.faiths?.[f]?.name ?? "?";
+      return n.charAt(0).toUpperCase() + n.slice(1);
+    };
+    c = faithColoring(rp.faiths(), rp.owners, fnames, selected);
+  } else if (view === null) c = replayColoring(rp.owners, names, selected, rp.once);
   else {
     const b = rp.belief(view);
     c = beliefColoring(b.owners, b.age, names, view);

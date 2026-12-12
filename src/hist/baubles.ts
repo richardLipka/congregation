@@ -4,6 +4,8 @@ import { NONE, type HistoryEngine, type Polity } from "./engine";
 import { HIST } from "./params";
 import { S, T } from "./people";
 import { seedPlague } from "./plague";
+import { interceptHaul } from "./outlaws";
+import { findCore, guarded } from "./scholars";
 
 /**
  * Baubles (history-engine-design.md §8–9, milestone 6).
@@ -251,7 +253,15 @@ export class Baubles {
 }
 
 /** Kinds in the map log. */
-export const MAP_LOG = ["began watching", "shared", "stolen", "captured", "found in a chart"] as const;
+export const MAP_LOG = [
+  "began watching",
+  "shared",
+  "stolen",
+  "captured",
+  "found in a chart",
+  "bought by a guild",
+  "bought from an academy",
+] as const;
 
 // ------------------------------------------------------------------ daily
 
@@ -401,6 +411,8 @@ export function expeditionOptions(
   income: number,
 ): void {
   if (p.maps.size === 0 || p.members.length === 0 || p.treasury < HIST.expeditionCost * income) return;
+  // A faith that holds the baubles sacred forbids mining them.
+  if (e.faiths.is(p.faith, "baubles", 1)) return;
   const day = e.day;
   if (day - p.expeditionDay < HIST.expeditionGap) return;
   let best = NONE;
@@ -499,6 +511,12 @@ function sendExpedition(e: HistoryEngine, p: Polity, b: number, predStart: numbe
 /** An expedition reaches its bauble. */
 export function expeditionArrives(e: HistoryEngine, id: number): void {
   const x = e.baubles.expeditions[id]!;
+  // A woken mind guards its bauble: the expedition is never heard from again.
+  if (guarded(e, x.bauble)) {
+    x.state = "done";
+    e.counters.guarded++;
+    return;
+  }
   x.state = "waiting";
   e.baubles.onStation.add(x);
 }
@@ -565,6 +583,8 @@ export function expeditionHome(e: HistoryEngine, id: number, share: number): voi
     e.counters.wasted++;
     return;
   }
+  share = interceptHaul(e, x.bauble, h, p.id, share);
+  if (e.rng.next() < HIST.coreChance) findCore(e, x.bauble, h, p.id, false);
   e.counters.hauls++;
   const gain = share * x.gain;
   if (p.ended < 0) p.treasury += gain * Math.max(p.income, 1e-6) * 12;
@@ -770,6 +790,16 @@ export function baubleYear(e: HistoryEngine): void {
   for (let b = 0; b < B.count; b++)
     if (r.next() < HIST.wakeChance) {
       B.scramble(b, r);
+      if (r.next() < HIST.wakeCore) {
+        let at = B.hab[b]!;
+        let best = Infinity;
+        for (const h of B.near[b]!)
+          if (e.owner[h]! >= 0 && e.dvEstimate(h, B.hab[b]!) < best) {
+            best = e.dvEstimate(h, B.hab[b]!);
+            at = h;
+          }
+        findCore(e, b, at, NONE, true);
+      }
       e.counters.wakings++;
       const hit: number[] = [];
       for (const h of B.near[b]!)

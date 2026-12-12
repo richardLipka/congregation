@@ -23,6 +23,13 @@ function peopleEver(index: HistoryIndex): number {
   return peak + dead;
 }
 
+/** Rows of a log (stride n) whose kind (the third value) is k. */
+function countKind(log: Int32Array, n: number, k: number): number {
+  let c = 0;
+  for (let i = 2; i < log.length; i += n) if (log[i] === k) c++;
+  return c;
+}
+
 export function healthChecks(index: HistoryIndex, arrays?: HistoryArrays): HealthCheck[] {
   const s = index.stats;
   const last = s[s.length - 1]!;
@@ -80,8 +87,56 @@ export function healthChecks(index: HistoryIndex, arrays?: HistoryArrays): Healt
     {
       name: "Plague deaths (share of all people ever)",
       value: (100 * sum("plagueDeaths")) / Math.max(1, peopleEver(index)),
-      band: [0.1, 30],
+      band: [0.05, 30],
       unit: "%",
+    },
+    {
+      name: "Faiths founded per century",
+      value: (100 * (index.faiths ?? []).filter((f) => f.founded > 0).length) / years,
+      band: [1, 60],
+      unit: "",
+    },
+    {
+      name: "Holy wars and wars of liberation per century",
+      value: (100 * index.wars.filter((w) => w.cause === "faith" || w.cause === "liberation").length) / years,
+      band: [1, 100],
+      unit: "",
+    },
+    {
+      name: "Guilds founded per century",
+      value: (100 * (index.guilds ?? []).length) / years,
+      band: [2, 500],
+      unit: "",
+    },
+    {
+      name: "Company states over the history",
+      value: (index.guilds ?? []).filter((g) => g.company >= 0).length,
+      band: [1, 100],
+      unit: "",
+    },
+    {
+      name: "Outlaw raids per century",
+      value: (100 * (index.bands ?? []).reduce((a, b) => a + b.raids, 0)) / years,
+      band: [10, 20000],
+      unit: "",
+    },
+    {
+      name: "Slave raids per century",
+      value: arrays ? (100 * countKind(arrays.raidLog, 5, 3)) / years : 0,
+      band: [1, 2000],
+      unit: "",
+    },
+    {
+      name: "Academies founded per century",
+      value: (100 * (index.academies ?? []).length) / years,
+      band: [1, 300],
+      unit: "",
+    },
+    {
+      name: "Old minds woken over the history",
+      value: (index.ais ?? []).filter((a) => a.woke >= 0).length,
+      band: [2, 40],
+      unit: "",
     },
     { name: "Wars per century", value: (100 * index.wars.length) / years, band: [20, 600], unit: "" },
     {

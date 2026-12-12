@@ -3,7 +3,7 @@ import { HISTORY_DAYS, dayOfT, formatHistoryDate, tOfDay, yearOfDay } from "../s
 import { guess, predictNext, type PatternMap } from "../src/hist/baubles";
 import { HistoryEngine } from "../src/hist/engine";
 import { EventQueue } from "../src/hist/queue";
-import { decodePop, encodePop, unpackArrays } from "../src/hist/record";
+import { RAID_LOG, decodePop, encodePop, unpackArrays } from "../src/hist/record";
 import { HistoryReplay } from "../src/hist/replay";
 import { Lanes } from "../src/hist/lanes";
 import { People, T, TRAITS } from "../src/hist/people";
@@ -96,7 +96,12 @@ describe("history engine", () => {
     expect(last.year).toBe(YEARS);
     expect(last.everSettled).toBeGreaterThan(20);
     expect(arrays.voyageDep.length).toBeGreaterThan(10);
-    // Every settlement (an empty habitat taken) after the landing follows the arrival of a colony ship.
+    // Every settlement (an empty habitat taken) after the landing follows the arrival of a colony ship,
+    // except the bases pirate bands join into a confederacy.
+    const pirate = new Set<string>();
+    const raids = arrays.raidLog;
+    for (let k = 0; k < raids.length; k += 5)
+      if (RAID_LOG[raids[k + 2]!] === "joined a confederacy at") pirate.add(`${raids[k]}|${raids[k + 3]}`);
     const log = arrays.ownerLog;
     const owner = new Int32Array(index.count).fill(-1);
     let settlements = 0;
@@ -104,7 +109,7 @@ describe("history engine", () => {
       const h = log[p + 1]!;
       const was = owner[h]!;
       owner[h] = log[p + 2]!;
-      if (log[p] === 0 || was >= 0 || log[p + 2]! < 0) continue;
+      if (log[p] === 0 || was >= 0 || log[p + 2]! < 0 || pirate.has(`${log[p]}|${h}`)) continue;
       settlements++;
       let ok = false;
       for (let v = 0; v < arrays.voyageTo.length; v++)
@@ -179,6 +184,45 @@ describe("history engine", () => {
       expect(a[k + 1]!).toBeLessThan(index.artifacts.length);
       expect(a[k + 2]!).toBeLessThan(index.polities.length);
     }
+  });
+
+  it("records faiths, guilds, outlaws, academies and old minds consistently", () => {
+    // Faith changes come in day order and name faiths that exist; cradles start with a faith.
+    const f = arrays.faithLog;
+    expect(f.length).toBeGreaterThan(0);
+    for (let k = 0; k < f.length; k += 3) {
+      if (k) expect(f[k]!).toBeGreaterThanOrEqual(f[k - 3]!);
+      expect(f[k + 2]!).toBeLessThan(index.faiths.length);
+    }
+    for (const x of index.faiths) {
+      expect(x.doctrine).toHaveLength(5);
+      if (x.parent >= 0) expect(x.parent).toBeLessThan(x.id);
+    }
+    // Company states are syndicates founded the day their guild broke away.
+    for (const g of index.guilds)
+      if (g.company >= 0) {
+        const c = index.polities[g.company]!;
+        expect(c.gov).toBe("syndicate");
+        expect(c.founded).toBeGreaterThanOrEqual(g.founded);
+      }
+    // Living outlaw bands never share a base; raids name real bands (or a realm's raiders, −1).
+    const bases = new Map<number, number[]>();
+    for (const b of index.bands) bases.set(b.base, [...(bases.get(b.base) ?? []), b.id]);
+    for (const ids of bases.values())
+      for (const i of ids)
+        for (const j of ids) {
+          if (i >= j) continue;
+          const [x, y] = [index.bands[i]!, index.bands[j]!];
+          const xEnd = x.ended < 0 ? Infinity : x.ended;
+          const yEnd = y.ended < 0 ? Infinity : y.ended;
+          expect(x.founded >= yEnd || y.founded >= xEnd).toBe(true);
+        }
+    const r = arrays.raidLog;
+    for (let k = 0; k < r.length; k += 5) expect(r[k + 1]!).toBeLessThan(index.bands.length);
+    // Academies end after they begin; old minds are few and wake after they are found.
+    for (const a of index.academies) if (a.ended >= 0) expect(a.ended).toBeGreaterThanOrEqual(a.founded);
+    expect(index.ais.length).toBeLessThanOrEqual(40);
+    for (const a of index.ais) if (a.woke >= 0) expect(a.woke).toBeGreaterThanOrEqual(a.found);
   });
 
   it("records wars, battles and conquests consistently", () => {

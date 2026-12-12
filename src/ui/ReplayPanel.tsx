@@ -61,10 +61,11 @@ export function ReplayPanel({
   const version = rp?.version ?? 0;
   const view = ui.replayView;
   const plague = ui.replayPlague;
-  const month = (view !== null || plague) && rp ? Math.floor(rp.day / 30) : 0;
+  const faith = ui.replayFaith;
+  const month = (view !== null || plague || faith) && rp ? Math.floor(rp.day / 30) : 0;
   const coloring = useMemo(
-    () => (rp ? replayMapColoring(rp, ui.selected, view, plague) : null),
-    [rp, version, ui.selected, view, plague, month], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (rp ? replayMapColoring(rp, ui.selected, view, plague, faith) : null),
+    [rp, version, ui.selected, view, plague, faith, month], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const epochs = useMemo(() => rp?.epochs() ?? [], [rp]);
   const close = () => game.store.set({ replayOpen: false, replayView: null });
@@ -183,10 +184,18 @@ export function ReplayPanel({
                 data-testid="replay-plague"
               >
                 Plague {rp.sick().size}
+              </button>{" "}
+              <button
+                className={faith ? "toggle on" : "toggle"}
+                onClick={() => game.store.set({ replayFaith: !faith })}
+                title="Colour the map by the faith each habitat follows"
+                data-testid="replay-faith"
+              >
+                Faiths {rp.faithsNow()}
               </button>
             </span>
           </div>
-          {view !== null && (
+          {view !== null && !faith && (
             <p className="sub" data-testid="replay-view">
               The map as the <b>{rp.index.polities[view]!.name}</b> knew it
             </p>
@@ -222,8 +231,17 @@ export function ReplayPanel({
                   {rp.index.polities[founded.polity]!.name}
                 </span>
               )}
+              {selOwner >= 0 && rp.faiths()[sel]! >= 0 && (
+                <span className="sub"> · follows {rp.index.faiths[rp.faiths()[sel]!]!.name}</span>
+              )}
             </p>
           )}
+          {sel !== null &&
+            rp.actorsAt(sel).map((a) => (
+              <p className="sub" key={a} data-testid="replay-actor">
+                {a}
+              </p>
+            ))}
         </div>
         <RealmView
           rp={rp}
@@ -283,6 +301,8 @@ function RealmView({
   const wars = rp.warsOf(polity);
   const relics = rp.artifactsOf(polity);
   const title = rp.rulerTitle(polity);
+  const faith = rp.realmFaith(polity);
+  const guilds = rp.guildsOf(polity);
   return (
     <div className="replay-realm" data-testid="replay-realm">
       <h4>
@@ -304,6 +324,18 @@ function RealmView({
         <p data-testid="replay-ruler">
           {title} <b>{ruler.name}</b>, {ruler.age}, since year {yearOf(now.from)}
           {ruler.traits.length > 0 && <span className="sub"> · {ruler.traits.join(", ")}</span>}
+        </p>
+      )}
+      {(faith >= 0 || guilds.length > 0) && (
+        <p className="sub" data-testid="replay-realm-faith">
+          {faith >= 0 && <>Faith: {rp.index.faiths[faith]!.name}</>}
+          {faith >= 0 && guilds.length > 0 && " · "}
+          {guilds.length > 0 && (
+            <>
+              Guilds: {guilds.slice(0, 2).join(", ")}
+              {guilds.length > 2 ? ` and ${guilds.length - 2} more` : ""}
+            </>
+          )}
         </p>
       )}
       {wars.length > 0 && (
@@ -369,30 +401,30 @@ function BaubleView({ rp, b, name }: { rp: HistoryReplay; b: number; name: strin
   const rec = rp.index.baubles[b]!;
   const day = rp.day;
   const open = rp.openingsOf(b);
+  // Only what was known by the replay day: no opening still to come, and an open field not yet closed.
   let last = -1;
-  let next = -1;
   let isOpen = false;
   let seen = 0;
-  for (let k = 0; k < open.length; k += 2) {
-    if (open[k]! <= day) {
-      last = k;
-      seen++;
-      if (open[k + 1]! > day) isOpen = true;
-    } else if (next < 0) next = k;
+  for (let k = 0; k < open.length && open[k]! <= day; k += 2) {
+    seen++;
+    if (open[k + 1]! > day) isOpen = true;
+    else last = k;
   }
   const conf = rp.mapConfidence(b);
   const year = Math.max(0, Math.min(conf.length - 1, Math.floor(day / DAYS_PER_YEAR)));
   const holders = rp.mapHolders(b);
   const finds = rp.findsUntilNow(b);
-  // Timeline: openings within 40 years either side; the best map's confidence over the whole history.
+  // Timeline: openings of the last 80 years; the best map's confidence up to the replay year.
   const W = 260;
-  const span = 40 * DAYS_PER_YEAR;
-  const x = (d: number) => ((d - (day - span)) / (2 * span)) * W;
+  const span = 80 * DAYS_PER_YEAR;
+  const x = (d: number) => ((d - (day - span)) / span) * W;
   const ticks: number[] = [];
-  for (let k = 0; k < open.length; k += 2)
-    if (open[k + 1]! >= day - span && open[k]! <= day + span) ticks.push(k);
+  for (let k = 0; k < open.length && open[k]! <= day; k += 2) if (open[k + 1]! >= day - span) ticks.push(k);
   const cx = (y: number) => (y / Math.max(1, conf.length - 1)) * W;
-  const path = conf.map((c, y) => `${y ? "L" : "M"}${cx(y).toFixed(1)},${(22 - 20 * c).toFixed(1)}`).join("");
+  const path = conf
+    .slice(0, year + 1)
+    .map((c, y) => `${y ? "L" : "M"}${cx(y).toFixed(1)},${(22 - 20 * c).toFixed(1)}`)
+    .join("");
   return (
     <div className="replay-bauble" data-testid="replay-bauble">
       <p>
@@ -405,24 +437,21 @@ function BaubleView({ rp, b, name }: { rp: HistoryReplay; b: number; name: strin
           "never seen open"
         )}
       </p>
-      <svg width={W} height={14} className="bauble-openings" aria-label="Openings within 40 years">
+      <svg width={W} height={14} className="bauble-openings" aria-label="Openings of the last 80 years">
         <line x1={0} x2={W} y1={7} y2={7} className="axis" />
         {ticks.map((k) => (
           <rect
             key={k}
-            x={x(open[k]!)}
+            x={Math.max(0, x(open[k]!))}
             y={1}
-            width={Math.max(1.5, x(open[k + 1]!) - x(open[k]!))}
+            width={Math.max(1.5, x(Math.min(open[k + 1]!, day)) - Math.max(0, x(open[k]!)))}
             height={12}
-            className={open[k]! <= day ? "past" : "future"}
+            className="past"
           />
         ))}
-        <line x1={W / 2} x2={W / 2} y1={0} y2={14} className="now" />
+        <line x1={W - 1} x2={W - 1} y1={0} y2={14} className="now" />
       </svg>
-      <p className="sub">
-        Openings 40 years either side (faint: still to come) · {seen} so far
-        {next >= 0 ? `, next in year ${Math.floor(open[next]! / DAYS_PER_YEAR)}` : ""}
-      </p>
+      <p className="sub">Openings of the last 80 years · {seen} seen so far</p>
       <svg width={W} height={24} className="bauble-conf" aria-label="Best map of it over the history">
         <path d={path} />
         <line x1={cx(year)} x2={cx(year)} y1={0} y2={24} className="now" />

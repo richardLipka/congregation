@@ -34,9 +34,14 @@
  * | artifact      | i32  | artifacts changing hands: day, artifact, polity (−1: lost)                 |
  * | map.log       | i32  | pattern maps: day, kind (MAP_LOG), from polity, to polity, bauble          |
  * | blight        | i32  | blights: day, habitat, day it ends                                         |
+ * | faith.log     | i32  | faith of habitats: day, habitat, faith, in day order                       |
+ * | faith.realm   | i32  | official faith of realms: day, polity, faith                               |
+ * | guild.log     | i32  | guilds: day, guild, kind (GUILD_LOG), polity                               |
+ * | raid.log      | i32  | outlaws: day, band, kind (RAID_LOG), habitat, people (or loot × 1000)      |
+ * | scholar.log   | i32  | academies and AIs: day, kind (SCHOLAR_LOG), academy or AI, habitat, polity |
  */
 
-export const HISTORY_FORMAT = 5;
+export const HISTORY_FORMAT = 6;
 
 export const VOYAGE_KIND = ["colony", "merchant", "fleet", "expedition"] as const;
 
@@ -69,6 +74,7 @@ export const DIPLO = {
   marriageOnly: 14,
   rumour: 15,
   rumourFound: 16,
+  company: 17,
 } as const;
 export const DIPLO_LABEL = [
   "alliance",
@@ -88,8 +94,80 @@ export const DIPLO_LABEL = [
   "marriage",
   "planted a rumour with",
   "caught rumours planted by",
+  "lost habitats to the company",
 ];
 export type VoyageKind = (typeof VOYAGE_KIND)[number];
+
+// Labels of the other actors (milestone 7).
+
+export const DOCTRINES = {
+  baubles: ["gifts to be mined", "sacred, to be left alone"],
+  ai: ["tools", "gods", "demons"],
+  slavery: ["allowed", "abhorred"],
+  leaf: ["blessed", "forbidden"],
+  others: ["tolerated", "to be converted"],
+} as const;
+
+export const GUILD_KINDS = [
+  "mining consortium",
+  "shipping house",
+  "shipyard",
+  "bone-readers' guild",
+  "cartel",
+] as const;
+
+export const GUILD_LOG = [
+  "founded",
+  "chartered by",
+  "lent to",
+  "defaulted on by",
+  "bought a map for",
+  "backed a pretender in",
+  "became a company state, breaking from",
+  "failed",
+] as const;
+
+export const BAND_KINDS = ["pirates", "slavers"] as const;
+
+export const RAID_LOG = [
+  "made its base at",
+  "raided the convoys of",
+  "plundered",
+  "carried off people from",
+  "was hunted down near",
+  "took a letter of marque against",
+  "joined a confederacy at",
+  "took the haul of an expedition home to",
+  "was broken by the defenders of",
+] as const;
+
+export const AI_GOALS = [
+  "preserve its bauble",
+  "rebuild a lost network",
+  "study humans",
+  "sleep again",
+] as const;
+
+export const AI_TEMPERS = ["benign", "indifferent", "hostile"] as const;
+
+export const AI_STATES = ["dormant", "awake", "asleep", "sealed", "destroyed"] as const;
+
+export const SCHOLAR_LOG = [
+  "academy founded",
+  "academy burned",
+  "academy sold a map",
+  "core found",
+  "core woke",
+  "AI bargained",
+  "AI stewards",
+  "AI sabotage",
+  "AI plague",
+  "AI slept",
+  "AI sealed",
+  "AI destroyed",
+  "AI worshipped",
+  "sealing failed",
+] as const;
 
 export interface PolityRecord {
   id: number;
@@ -131,7 +209,13 @@ export type HistoryEventKind =
   | "bauble"
   | "find"
   | "plague"
-  | "blight";
+  | "blight"
+  | "faith"
+  | "guild"
+  | "outlaws"
+  | "slavery"
+  | "scholars"
+  | "ai";
 
 export interface HistoryEvent {
   day: number;
@@ -207,6 +291,68 @@ export interface StrainRecord {
   lethality: number;
 }
 
+/** A faith: doctrines index DOCTRINES of faith.ts, in the order baubles, ai, slavery, leaf, others. */
+export interface FaithRecord {
+  id: number;
+  name: string;
+  founded: number;
+  founder: number;
+  parent: number;
+  origin: number;
+  doctrine: number[];
+  /** Bauble of a cult (−1: none). */
+  bauble: number;
+}
+
+export interface GuildRecord {
+  id: number;
+  name: string;
+  /** GUILD_KINDS index. */
+  kind: number;
+  home: number;
+  founded: number;
+  ended: number;
+  /** Company state it became (−1: none). */
+  company: number;
+}
+
+export interface BandRecord {
+  id: number;
+  name: string;
+  /** BAND_KINDS index: 0 pirates, 1 slavers. */
+  kind: number;
+  base: number;
+  origin: number;
+  founded: number;
+  ended: number;
+  raids: number;
+  captives: number;
+}
+
+export interface AcademyRecord {
+  id: number;
+  name: string;
+  habitat: number;
+  founded: number;
+  ended: number;
+  burned: number;
+}
+
+export interface AiRecord {
+  id: number;
+  name: string;
+  bauble: number;
+  habitat: number;
+  found: number;
+  woke: number;
+  ended: number;
+  /** AI_STATES, AI_GOALS and AI_TEMPERS indices; state at the end of the record. */
+  state: number;
+  goal: number;
+  temper: number;
+  cult: number;
+}
+
 /** A war, as recorded in index.json. */
 export interface WarRecord {
   id: number;
@@ -254,6 +400,11 @@ export interface HistoryIndex {
   baubles: BaubleRecord[];
   artifacts: ArtifactRecord[];
   strains: StrainRecord[];
+  faiths: FaithRecord[];
+  guilds: GuildRecord[];
+  bands: BandRecord[];
+  academies: AcademyRecord[];
+  ais: AiRecord[];
   events: HistoryEvent[];
   stats: YearStats[];
   sections: SectionInfo[];
@@ -297,6 +448,11 @@ export interface HistoryArrays {
   artifact: Int32Array;
   mapLog: Int32Array;
   blight: Int32Array;
+  faithLog: Int32Array;
+  faithRealm: Int32Array;
+  guildLog: Int32Array;
+  raidLog: Int32Array;
+  scholarLog: Int32Array;
 }
 
 export interface HistoryData {
@@ -340,6 +496,11 @@ const SECTIONS: [keyof HistoryArrays, string, SectionType][] = [
   ["artifact", "artifact", "i32"],
   ["mapLog", "map.log", "i32"],
   ["blight", "blight", "i32"],
+  ["faithLog", "faith.log", "i32"],
+  ["faithRealm", "faith.realm", "i32"],
+  ["guildLog", "guild.log", "i32"],
+  ["raidLog", "raid.log", "i32"],
+  ["scholarLog", "scholar.log", "i32"],
 ];
 
 const CTOR = { u8: Uint8Array, u16: Uint16Array, i32: Int32Array, f32: Float32Array } as const;

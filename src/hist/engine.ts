@@ -38,6 +38,10 @@ import {
   type PatternMap,
 } from "./baubles";
 import { Plagues, plagueMonth, shipArrives } from "./plague";
+import { Faiths, colonistsFaith, cults, faithMonth, faithYear, firstFaiths } from "./faith";
+import { Guilds, guildYear } from "./guilds";
+import { Outlaws, bandMonth, outlawYear } from "./outlaws";
+import { Scholars, scholarYear } from "./scholars";
 import { declareWar, fleetArrives, siegeMonth, warMonth, type Fleet, type War } from "./war";
 
 /**
@@ -128,6 +132,11 @@ export interface Polity {
   /** Day its last war ended, and the day its court last planted a rumour. */
   peaceDay: number;
   rumourDay: number;
+  /** Official faith (the ruler's), the last raid on it and by which band, the last slaves it bought. */
+  faith: number;
+  raidedDay: number;
+  raidedBy: number;
+  slaverDay: number;
 }
 
 type EngineEvent =
@@ -195,6 +204,10 @@ export class HistoryEngine {
   /** Baubles, expeditions and finds; plagues; blighted habitats (day the blight ends) and the blight log. */
   readonly baubles: Baubles;
   readonly plagues = new Plagues();
+  readonly faiths: Faiths;
+  readonly guilds: Guilds;
+  readonly outlaws = new Outlaws();
+  readonly scholars: Scholars;
   readonly blightUntil: Int32Array;
   readonly blightLog: number[] = [];
   /** Radio log: day, polity, 1 (gained transmitters) or 0 (lost them). */
@@ -271,6 +284,16 @@ export class HistoryEngine {
     wakings: 0,
     blights: 0,
     expeditionPlans: 0,
+    companies: 0,
+    raids: 0,
+    captives: 0,
+    slaveRaids: 0,
+    hunted: 0,
+    confederacies: 0,
+    intercepted: 0,
+    burned: 0,
+    ais: 0,
+    guarded: 0,
   };
   /** Living people (ids), kept by council.ts. */
   readonly living: number[] = [];
@@ -374,6 +397,9 @@ export class HistoryEngine {
     this.transfers = new TransferService(eph, this.days);
     this.blightUntil = new Int32Array(n).fill(NONE);
     this.baubles = new Baubles(this, this.config.seed);
+    this.faiths = new Faiths(n);
+    this.guilds = new Guilds(n);
+    this.scholars = new Scholars(n);
     this.landCradles();
     this.recordYear(0);
   }
@@ -396,11 +422,14 @@ export class HistoryEngine {
     baubleDay(this);
     for (let i = d % MONTH_DAYS; i < this.n; i += MONTH_DAYS) {
       this.habitatMonth(i);
+      if (this.owner[i]! >= 0) faithMonth(this, i);
       if (this.plagues.active.has(i)) plagueMonth(this, i);
     }
     for (let p = d % MONTH_DAYS; p < this.polities.length; p += MONTH_DAYS)
       if (this.polities[p]!.ended < 0) council(this, this.polities[p]!);
     for (let w = d % MONTH_DAYS; w < this.wars.length; w += MONTH_DAYS) warMonth(this, this.wars[w]!);
+    const bands = this.outlaws.list;
+    for (let b = d % MONTH_DAYS; b < bands.length; b += MONTH_DAYS) bandMonth(this, bands[b]!);
     for (const f of [...this.liveFleets])
       if (f.siegeSince >= 0 && f.id % MONTH_DAYS === d % MONTH_DAYS) siegeMonth(this, f);
     this.day = d + 1;
@@ -523,6 +552,10 @@ export class HistoryEngine {
       expeditionDay: -1e9,
       quarantineUntil: -1,
       rumourDay: -1e9,
+      faith: NONE,
+      raidedDay: -1e9,
+      raidedBy: NONE,
+      slaverDay: -1e9,
     };
     this.polities.push(p);
     return p;
@@ -608,6 +641,7 @@ export class HistoryEngine {
       hi = Math.max(hi, h.elements.a);
     }
     const k = this.config.cradles;
+    const cradles: number[] = [];
     for (let c = 0; c < k; c++) {
       const a0 = lo + ((hi - lo) * (c + 0.15)) / k;
       const a1 = lo + ((hi - lo) * (c + 0.85)) / k;
@@ -633,6 +667,7 @@ export class HistoryEngine {
       this.wealth[best] = 1;
       this.settle(best, p.id, hs[best]!.capacity * 0.7 * HIST.cradleShare);
       foundCourt(this, p, best);
+      cradles.push(best);
       this.event(
         "cradle",
         `${hs[best]!.name} survives the landing and founds the ${p.name}`,
@@ -641,6 +676,7 @@ export class HistoryEngine {
         [p.ruler],
       );
     }
+    firstFaiths(this, cradles);
   }
 
   hname(h: number): string {
@@ -868,6 +904,7 @@ export class HistoryEngine {
       this.settle(to, p.id, people);
       this.inherit(to, from);
       foundCourt(this, p, to);
+      colonistsFaith(this, to, from);
       this.diplo.push(this.day, DIPLO.independence, polity, p.id);
       this.event(
         "independence",
@@ -882,6 +919,28 @@ export class HistoryEngine {
     }
     this.settle(to, polity, people);
     this.inherit(to, from);
+    colonistsFaith(this, to, from);
+  }
+
+  /** Settled neighbours of a habitat by Δv (nearest first). */
+  neighbours(h: number): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < NEIGHBOURS; k++) {
+      const j = this.near[h * NEIGHBOURS + k]!;
+      if (j < 0) break;
+      out.push(j);
+    }
+    return out;
+  }
+
+  /** A new realm takes an empty habitat (pirates' confederacies): settle it and found a court. */
+  foundAt(h: number, people: number, gov: Government, parent: number): Polity | null {
+    if (this.owner[h] !== NONE || !this.settleable[h]) return null;
+    const p = this.newPolity(h, parent >= 0 ? parent : null, gov);
+    this.settle(h, p.id, people);
+    this.integrity[h] = Math.max(this.integrity[h]!, 0.5);
+    foundCourt(this, p, h);
+    return p;
   }
 
   /** A new colony starts with part of what its settlers knew at home. */
@@ -1256,6 +1315,11 @@ export class HistoryEngine {
 
   private newYear(): void {
     baubleYear(this);
+    for (const p of this.polities) if (p.ended < 0) faithYear(this, p);
+    cults(this);
+    guildYear(this);
+    outlawYear(this);
+    scholarYear(this);
     // What realms assume of a navy they have no news of: the system's ships per habitat.
     {
       let ships = 0;
@@ -1405,6 +1469,11 @@ export class HistoryEngine {
       artifact: Int32Array.from(B.artifactLog),
       mapLog: Int32Array.from(B.mapLog),
       blight: Int32Array.from(this.blightLog),
+      faithLog: Int32Array.from(this.faiths.log),
+      faithRealm: Int32Array.from(this.faiths.realmLog),
+      guildLog: Int32Array.from(this.guilds.log),
+      raidLog: Int32Array.from(this.outlaws.log),
+      scholarLog: Int32Array.from(this.scholars.log),
     });
     const wars: WarRecord[] = this.wars.map((w) => ({
       id: w.id,
@@ -1467,6 +1536,57 @@ export class HistoryEngine {
         deaths: Math.round(s.deaths),
         habitats: s.habitats,
         lethality: Math.round(s.lethality * 1e4) / 1e4,
+      })),
+      faiths: this.faiths.list.map((f) => ({
+        id: f.id,
+        name: f.name,
+        founded: f.founded,
+        founder: f.founder,
+        parent: f.parent,
+        origin: f.origin,
+        doctrine: [f.doctrine.baubles, f.doctrine.ai, f.doctrine.slavery, f.doctrine.leaf, f.doctrine.others],
+        bauble: f.bauble,
+      })),
+      guilds: this.guilds.list.map((g) => ({
+        id: g.id,
+        name: g.name,
+        kind: g.kind,
+        home: g.home,
+        founded: g.founded,
+        ended: g.ended,
+        company: g.company,
+      })),
+      bands: this.outlaws.list.map((b) => ({
+        id: b.id,
+        name: b.name,
+        kind: b.kind,
+        base: b.base,
+        origin: b.origin,
+        founded: b.founded,
+        ended: b.ended,
+        raids: b.raids,
+        captives: Math.round(b.captives),
+      })),
+      academies: this.scholars.academies.map((a) => ({
+        id: a.id,
+        name: a.name,
+        habitat: a.habitat,
+        founded: a.founded,
+        ended: a.ended,
+        burned: a.burned,
+      })),
+      ais: this.scholars.ais.map((a) => ({
+        id: a.id,
+        name: a.name,
+        bauble: a.bauble,
+        habitat: a.habitat,
+        found: a.found,
+        woke: a.woke,
+        ended: a.ended,
+        state: a.state,
+        goal: a.goal,
+        temper: a.temper,
+        cult: a.cult,
       })),
       events: this.events,
       stats: this.stats,
