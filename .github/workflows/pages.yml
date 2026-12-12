@@ -20,6 +20,7 @@ concurrency:
 jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    timeout-minutes: 180
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +31,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The recorded history CI made for this commit (or made again, if the cache has been evicted).
+      - uses: actions/cache/restore@v4
+        id: history
+        with:
+          path: public/history
+          key: history-w13-10000-${{ hashFiles('src/hist/**', '!src/hist/replay.ts', '!src/hist/live*.ts', 'src/sim/**', 'tools/history.mjs', 'package-lock.json') }}
+      - if: steps.history.outputs.cache-hit != 'true'
+        run: npm run history -- --every 100 --strict 1
       - run: npm run build
         env:
           PAGES_BASE: /${{ github.event.repository.name }}/

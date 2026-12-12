@@ -292,6 +292,7 @@ function closed(e: HistoryEngine, b: number, start: number, end: number): void {
     const o = e.owner[h]!;
     if (o >= 0 && e.culture[h]! >= HIST.watchCulture) seen.add(o);
   }
+  const fits = new Map<string, Fit>();
   for (const o of seen) {
     const p = e.polities[o]!;
     if (p.ended >= 0) continue;
@@ -304,7 +305,7 @@ function closed(e: HistoryEngine, b: number, start: number, end: number): void {
     m.meanLen = m.starts.length ? 0.8 * m.meanLen + 0.2 * (end - start) : end - start;
     m.starts.push(start);
     if (m.starts.length > MAP_OPENINGS) m.starts.shift();
-    guess(m, e.day);
+    guess(m, e.day, fits);
   }
   // Trapped crews may be found alive at a later opening.
   for (const x of B.expeditions)
@@ -322,14 +323,40 @@ function closed(e: HistoryEngine, b: number, start: number, end: number): void {
 }
 
 /** The period that best explains the openings seen (and is not contradicted by missing ones). */
-export function guess(m: PatternMap, day: number): void {
+export function guess(m: PatternMap, day: number, cache?: Map<string, Fit>): void {
   const s = m.starts;
-  const n = s.length;
-  if (n < 2) {
+  if (s.length < 2) {
     m.period = 0;
     m.conf = 0;
     return;
   }
+  // Realms watching the same bauble often hold the same openings: fit each list once.
+  let f: Fit | undefined;
+  if (cache) {
+    const key = s.join(",");
+    f = cache.get(key);
+    if (!f) cache.set(key, (f = fit(s)));
+  } else f = fit(s);
+  m.period = f.best;
+  m.tol = Math.max(4, 0.04 * f.best);
+  // Trust grows with the openings explained and with the years of watching (drift and stutters show
+  // only over time).
+  const years = (day - m.since) / YEAR;
+  m.conf = Math.max(
+    0,
+    Math.min(1, (f.hits / f.exp) * (1 - Math.exp(-f.hits / 3)) * (1 - Math.exp(-years / HIST.mapYears))),
+  );
+}
+
+/** The best period for a list of opening starts, the openings it explains, and those it should. */
+interface Fit {
+  best: number;
+  hits: number;
+  exp: number;
+}
+
+function fit(s: number[]): Fit {
+  const n = s.length;
   const last = s[n - 1]!;
   const cands: number[] = [];
   for (let i = 0; i < n - 1; i++) {
@@ -360,18 +387,7 @@ export function guess(m: PatternMap, day: number): void {
       bestExp = Math.max(expected, hits) + unexplained;
     }
   }
-  m.period = best;
-  m.tol = Math.max(4, 0.04 * best);
-  // Trust grows with the openings explained and with the years of watching (drift and stutters show
-  // only over time).
-  const years = (day - m.since) / YEAR;
-  m.conf = Math.max(
-    0,
-    Math.min(
-      1,
-      (bestHits / bestExp) * (1 - Math.exp(-bestHits / 3)) * (1 - Math.exp(-years / HIST.mapYears)),
-    ),
-  );
+  return { best, hits: bestHits, exp: bestExp };
 }
 
 /** Next predicted opening after a day (start), or −1. */

@@ -76,18 +76,27 @@ clipper, Bulk hauler, Courier) or from its parts: hull, sail area and film densi
 specific impulse, power plant. Dry mass follows from the parts, so a bigger sail or drive also weighs
 more; the panel compares the old and new ship and charts sail push against sail area.
 
-Replay: **⏳ Replay** (**R**) plays back the recorded history of the Occupation from the landing of the
-cradles: a timeline with play, speeds from a day to fifty years per second, and jumps to epochs. The map
-shows the system on that day, habitats coloured by who held them, and the colony ships in flight on
-their real transfer arcs. The history is recorded offline by the new history engine (milestone 1 of
-[docs/history-engine-design.md](docs/history-engine-design.md): settlement by real voyages so far):
+Start: the start screen picks the year of the Occupation to begin in (800 by default) and a home
+habitat held then; you are a ship's captain born there. `?year=Y&home=H` skips it.
+
+Replay: **⏳ Replay** (**R**) plays back the history of the Occupation from the landing of the cradles
+up to the current day, never beyond: a timeline with play, speeds from a day to fifty years per second,
+and jumps to epochs. The map shows the system on that day, habitats coloured by who held them (or their
+faith), and ships in flight on their real transfer arcs. **📜 Book** (**B**) holds the dynasties (houses,
+reigns, people and their families) and charts of the years, each linked to that year's chronicle.
+
+The history is recorded offline by the history engine
+([docs/history-engine-design.md](docs/history-engine-design.md)), with keyframes from which the game
+resumes it live in a worker:
 
 ```powershell
 npm run history
 ```
 
-It takes a few minutes for the default world and writes `public/history/w13-10000/`; options:
-`-- --seed 7 --count 3000 --years 200`.
+It takes about ten minutes for the default world and writes `public/history/w13-10000/`; options:
+`-- --seed 7 --count 3000 --years 200`, and `-- --strict 1` to fail on an unhealthy or over-budget
+history. The output is not kept in git: CI makes it whenever the engine changes, caches it, and the
+end-to-end tests and the Pages build use it.
 
 ## Layout
 

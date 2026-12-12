@@ -39,16 +39,23 @@ export const CLASSES = [
   NameGenerator,
 ];
 
+/**
+ * Keyframe spacing: every 50 years, and every 25 from year 500, where the engine is slow (about 110
+ * days a second at 10,000 habitats). The live game then catches up at most 24 years late in the
+ * history: under about a minute and a half, and about half that on average.
+ */
 export const KEYFRAME_YEARS = 50;
+export const KEYFRAME_LATE = { from: 500, every: 25 };
 
 export function keyframeName(year: number): string {
   return `key-${String(year).padStart(3, "0")}.bin.gz`;
 }
 
-/** Years with a keyframe in a history of `years` years: every KEYFRAME_YEARS, and the last. */
+/** Years with a keyframe in a history of `years` years (see KEYFRAME_YEARS), and the last. */
 export function keyframeYears(years: number): number[] {
   const out: number[] = [];
-  for (let y = KEYFRAME_YEARS; y < years; y += KEYFRAME_YEARS) out.push(y);
+  for (let y = KEYFRAME_YEARS; y < years; y += y >= KEYFRAME_LATE.from ? KEYFRAME_LATE.every : KEYFRAME_YEARS)
+    out.push(y);
   out.push(years);
   return out;
 }

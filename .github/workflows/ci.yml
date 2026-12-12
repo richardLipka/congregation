@@ -21,9 +21,11 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  e2e:
+  # The recorded history of the default world (public/history, not kept in git): made by the history
+  # engine whenever its sources change (strict: an unhealthy or over-budget history fails), else cached.
+  history:
     runs-on: ubuntu-latest
-    needs: check
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +33,29 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - uses: actions/cache@v4
+        id: history
+        with:
+          path: public/history
+          key: history-w13-10000-${{ hashFiles('src/hist/**', '!src/hist/replay.ts', '!src/hist/live*.ts', 'src/sim/**', 'tools/history.mjs', 'package-lock.json') }}
+      - if: steps.history.outputs.cache-hit != 'true'
+        run: npm run history -- --every 100 --strict 1
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [check, history]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache/restore@v4
+        with:
+          path: public/history
+          key: history-w13-10000-${{ hashFiles('src/hist/**', '!src/hist/replay.ts', '!src/hist/live*.ts', 'src/sim/**', 'tools/history.mjs', 'package-lock.json') }}
+          fail-on-cache-miss: true
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4

@@ -452,7 +452,7 @@ for keyframes. The files are binary (typed arrays, gzip), with JSON indexes.
 
 | Stream | Content | Estimated size |
 |---|---|---|
-| Keyframes | the full state the live game needs (habitats, polities, people alive, ships in flight, knowledge, beliefs, RNG) on 1 January of every 5th year | 160 × about 1–2 MB |
+| Keyframes | the full state the live game needs (habitats, polities, people, ships in flight, knowledge, beliefs, RNG) every 50 years, every 25 from year 500 | 22 files, 1.4–21 MB each, 160 MB in all (measured) |
 | Map layers | monthly per habitat: owner, population, prosperity, faith, plague state | about 10 KB per month gzipped, about 100 MB |
 | Voyages | one record per voyage: actor, kind, departure and arrival days, transfer conic, cargo or force | 2–4 M × about 48 B, about 150 MB |
 | Events | structured rows (day, kind, actors, place, values) with text templates | about 50 MB |
@@ -528,7 +528,7 @@ Each milestone ends with a run that produces a history and a replay to look at.
 
 Milestones 1–3 give a playable "history viewer" on their own. Each later milestone adds a system to it.
 
-**Status.** Milestones 1–8 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`,
+**Status.** Milestones 1–9 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`,
 `src/ui/StartScreen.tsx`, `src/ui/HistoryBook.tsx`).
 
 Milestone 1, skeleton and replay:
@@ -754,8 +754,7 @@ guilds, company states, raids, slave raids, academies and old minds.
   exactly as the original did, and `mergeHistory(record, live)` joins the record before the keyframe
   with what the restored engine lived through. Both are checked by tests. Fallen realms drop their maps
   and news (spymasters no longer steal maps from realms that have fallen). Keyframes of the default
-  world total 91 MB gzipped, from 1.4 MB at year 50 to 21 MB at year 800, mostly realms' bauble maps
-  and people. Bringing them down is part of milestone 9's deploy budget.
+  world run from 1.4 MB at year 50 to 21 MB at year 800 gzipped, mostly realms' bauble maps and people.
 - **No future:** the game never shows anything after the current day. A history's `until` is its last
   day (today, in a live game). The replay's timeline ends there, while `historyDays` stays the calendar
   anchor (t = 0 is the first day of year 800). The replay, the book, the start screen and the map draw
@@ -779,7 +778,37 @@ guilds, company states, raids, slave raids, academies and old minds.
     year's chronicle.
 - **Calendar:** the game clock shows Occupation years (year 800 at t = 0).
 
-Tuning and long runs (milestone 9) are next.
+### Milestone 9: tuning and long runs (status)
+
+- **Run time:** the default world (10,000 habitats, 800 years) records in 9–15 minutes on one core, far
+  inside the 2–8 h budget. A worker pool for one history is not needed: a history is one deterministic
+  stream of random draws, so it would only pay off for transfer planning (about a third of the run).
+  Several worlds run side by side as separate processes.
+- **Speed late in the history:** the engine runs about 110–120 days a second at year 750. The time is
+  spread over the monthly court decisions (a third), habitat months and trade (a quarter) and transfer
+  planning (a fifth). Realms watching the same bauble often hold the same openings, so each list is
+  fitted once per closing (bit-exact, about 10 % faster). Making the Lambert search or the courts faster
+  would change the history, so it is left for a later tuning pass.
+- **Keyframes:** every 50 years, and every 25 from year 500. The live game catches up at most 24 years:
+  about a minute in the worst case (year 774 from the keyframe of 750, keyframe download included), far
+  less early in the history.
+- **Deploy budget:** the default world serves 196 MB (index 9.5 MB, history 27 MB, keyframes 160 MB;
+  the largest file 27 MB), within 500 MB and 100 MB a file. `npm run history -- --strict 1` fails on an
+  unhealthy history or on a file or total over budget.
+- **Builds:** the history is not kept in git. CI makes it (strict) whenever the engine's sources change
+  (`src/hist` apart from the replay and live views, `src/sim`, the runner, the lockfile) and caches it.
+  The end-to-end tests and the Pages build restore it, and Pages makes it again if the cache was evicted.
+- **Long runs on other worlds:** seeds 7 and 21 at 10,000 habitats.
+  - Seed 21 passed every check.
+  - Seed 7 drew landing faiths that all tolerated other faiths and abhorred slavery, so it never had a
+    holy war or a slave raid.
+  - Now the landing peoples always include one creed that converts and one that keeps bonded labour.
+    No random draw changes, so worlds that already had both (13, 21) keep exactly the same history.
+  - With that, seed 7 passes every check too (21 holy and liberation wars and 76 slave raids a century).
+  - All three worlds pass all 27 checks and stay within the deploy budget (196–228 MB each).
+
+Further tuning (faster courts and planning, smaller keyframes, unifying the live society model with the
+engine) is open.
 
 ## 15. Open questions
 

@@ -77,13 +77,19 @@ export class Faiths {
 export function firstFaiths(e: HistoryEngine, cradles: number[]): void {
   const r = e.rng;
   const k = Math.min(cradles.length, r.int(2, 3));
+  const ds: Record<Doctrine, number>[] = [];
   for (let i = 0; i < k; i++) {
     const d = {} as Record<Doctrine, number>;
     for (const key of KEYS) d[key] = Math.floor(r.next() * DOCTRINES[key].length);
     // Most of the landing faiths saw the baubles as gifts: they were what brought people here.
     d.baubles = r.next() < 0.25 ? 1 : 0;
-    foundFaith(e, d, NONE, NONE, cradles[i]!, NONE, `the ${ROOTS[i]} of the Landing`);
+    ds.push(d);
   }
+  // The landing peoples were not of one mind: one creed meant to convert the others, and one kept
+  // bonded labour (without them a world would never know holy wars or slave raids).
+  if (!ds.some((d) => d.others === 1)) ds[ds.length - 1]!.others = 1;
+  if (!ds.some((d) => d.slavery === 0)) ds[0]!.slavery = 0;
+  ds.forEach((d, i) => foundFaith(e, d, NONE, NONE, cradles[i]!, NONE, `the ${ROOTS[i]} of the Landing`));
   cradles.forEach((h, i) => setFaith(e, h, i % k, 0.8));
 }
 

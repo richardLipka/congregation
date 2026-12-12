@@ -16,6 +16,8 @@ type Hook = {
 };
 
 test("history of the Occupation: political map, habitat society and chronicle", async ({ page }) => {
+  // The page simulates a 3,000-habitat history itself, which takes several minutes on slow CI runners.
+  test.setTimeout(process.env.CI ? 600_000 : 180_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
