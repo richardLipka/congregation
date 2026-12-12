@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import type { Game } from "../game";
 import { DAYS_PER_YEAR, formatHistoryDate } from "../hist/calendar";
 import { REIGN_END } from "../hist/record";
-import { loadReplay, type HistoryReplay } from "../hist/replay";
+import type { HistoryReplay } from "../hist/replay";
 import { GOV, type Government } from "../sim/society/params";
 import { replayMapColoring } from "../render/societyColors";
-import { worldCheck } from "../sim/society/society";
-import { useTicker } from "./App";
+import { closeReplay, useTicker } from "./App";
+import { fmtPop } from "./format";
 import type { UiState } from "./store";
 
 /** Replay speeds in history days per real second. */
@@ -18,13 +18,6 @@ const SPEEDS: [string, number][] = [
   ["10 yr/s", 10 * DAYS_PER_YEAR],
   ["50 yr/s", 50 * DAYS_PER_YEAR],
 ];
-
-const fmtPop = (p: number) =>
-  p >= 1e9
-    ? `${(p / 1e9).toFixed(2)} bn`
-    : p >= 1e6
-      ? `${(p / 1e6).toFixed(1)} M`
-      : `${Math.round(p / 1000)} k`;
 
 /**
  * Replay of the recorded history (made offline by `npm run history`): a timeline over the whole
@@ -41,23 +34,17 @@ export function ReplayPanel({
   onFocus: (id: number) => void;
 }) {
   useTicker(8);
-  const [status, setStatus] = useState<"loading" | "missing" | "ready">(game.replay ? "ready" : "loading");
-  useEffect(() => {
-    if (game.replay) return;
-    let cancelled = false;
-    const { seed } = game.world.config;
-    loadReplay(seed, game.world.habitats.length, worldCheck(game.world))
-      .then((r) => {
-        if (cancelled) return;
-        game.replay = r;
-        setStatus(r ? "ready" : "missing");
-      })
-      .catch(() => !cancelled && setStatus("missing"));
-    return () => {
-      cancelled = true;
-    };
-  }, [game]);
+  // The replay is the live history up to today (useLive keeps game.replay current): never beyond it.
+  const status: "loading" | "missing" | "ready" = game.replay
+    ? "ready"
+    : ui.liveMissing
+      ? "missing"
+      : "loading";
   const rp = game.replay;
+  // Opening the replay starts at the landing; it can play up to today.
+  useEffect(() => {
+    game.replay?.seek(0);
+  }, [game, rp !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   const version = rp?.version ?? 0;
   const view = ui.replayView;
   const plague = ui.replayPlague;
@@ -68,7 +55,7 @@ export function ReplayPanel({
     [rp, version, ui.selected, view, plague, faith, month], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const epochs = useMemo(() => rp?.epochs() ?? [], [rp]);
-  const close = () => game.store.set({ replayOpen: false, replayView: null });
+  const close = () => closeReplay(game);
 
   if (!rp)
     return (
@@ -79,7 +66,11 @@ export function ReplayPanel({
         </div>
         <p className="hint" data-testid="replay-status">
           {status === "loading"
-            ? "Loading the recorded history…"
+            ? game.live?.status === "catching-up"
+              ? `Living through the years up to the start… ${Math.round(game.live.progress * 100)} %`
+              : game.live?.status === "error"
+                ? `The history could not be resumed: ${game.live.message}`
+                : "Loading the recorded history…"
             : "No recorded history for this world. Record one with: npm run history"}
         </p>
       </div>

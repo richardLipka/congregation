@@ -394,7 +394,16 @@ export interface HistoryIndex {
   /** World fingerprint (worldCheck), so a history is only replayed on its own world. */
   check: number;
   years: number;
+  /** Days of the full history (game time 0 is its end), and the last day recorded (a live game's today). */
   historyDays: number;
+  until?: number;
+  /**
+   * A live engine restored from a keyframe writes only what came after it: how many entries of each
+   * log (by section name, and "events", "stats") and how many voyages the record before it holds.
+   */
+  base?: { logs: Record<string, number>; voyages: number };
+  /** The player's captain (a person id), in a live game. */
+  captain?: number;
   polities: PolityRecord[];
   wars: WarRecord[];
   baubles: BaubleRecord[];
@@ -504,6 +513,40 @@ const SECTIONS: [keyof HistoryArrays, string, SectionType][] = [
 ];
 
 const CTOR = { u8: Uint8Array, u16: Uint16Array, i32: Int32Array, f32: Float32Array } as const;
+
+/**
+ * Join a recorded history and the output of a live engine restored from one of its keyframes: the
+ * record up to the keyframe, then what the engine wrote since. Lists the engine keeps whole (polities,
+ * wars, people…) come from the live output.
+ */
+export function mergeHistory(rec: HistoryData, live: HistoryData): HistoryData {
+  const base = live.index.base;
+  if (!base) return live;
+  const arrays = { ...live.arrays } as Record<keyof HistoryArrays, ArrayLike<number> & { subarray: unknown }>;
+  for (const [key, name] of SECTIONS) {
+    const head = name.startsWith("voyage.")
+      ? base.voyages * (name === "voyage.r" || name === "voyage.v" ? 3 : 1)
+      : base.logs[name];
+    if (head === undefined) continue;
+    const a = rec.arrays[key] as unknown as { subarray(a: number, b: number): ArrayLike<number> };
+    const b = live.arrays[key] as unknown as ArrayLike<number>;
+    const pre = a.subarray(0, head);
+    const C = (live.arrays[key] as object).constructor as new (n: number) => {
+      set(x: ArrayLike<number>, o?: number): void;
+    } & ArrayLike<number>;
+    const out = new C(pre.length + b.length);
+    out.set(pre, 0);
+    out.set(b, pre.length);
+    arrays[key] = out as never;
+  }
+  const index: HistoryIndex = {
+    ...live.index,
+    events: [...rec.index.events.slice(0, base.logs.events ?? 0), ...live.index.events],
+    stats: [...rec.index.stats.slice(0, base.logs.stats ?? 0), ...live.index.stats],
+  };
+  delete index.base;
+  return { index, arrays: arrays as unknown as HistoryArrays };
+}
 
 /** Population ↔ the compact u16 code of pop.year. */
 export const encodePop = (p: number): number =>

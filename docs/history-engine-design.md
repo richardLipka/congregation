@@ -528,7 +528,8 @@ Each milestone ends with a run that produces a history and a replay to look at.
 
 Milestones 1–3 give a playable "history viewer" on their own. Each later milestone adds a system to it.
 
-**Status.** Milestones 1–7 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
+**Status.** Milestones 1–8 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`,
+`src/ui/StartScreen.tsx`, `src/ui/HistoryBook.tsx`).
 
 Milestone 1, skeleton and replay:
 
@@ -740,18 +741,51 @@ Milestone 7, other actors (`faith.ts`, `guilds.ts`, `outlaws.ts`, `scholars.ts`)
 The default world records 800 years in about half an hour (`npm run history`). The health report checks
 settlement, polities, collapses, convoys, coups, chronicle density, reign length, wars, wars begun on
 stale or false news, conquests, war length, bauble mapping, expeditions, finds, plague, faiths, holy wars,
-guilds, company states, raids, slave raids, academies and old minds. Game integration (milestone 8) is
-next.
+guilds, company states, raids, slave raids, academies and old minds.
+
+### Milestone 8: game integration (status)
+
+- **Keyframes:** every 50 years the runner writes the engine's whole state (`key-050.bin.gz` …). A
+  generic snapshot of the object graph: JSON plus binary typed arrays. Classes are named by their place
+  in a registry, so minifying does not break them, and shared references survive. Only objects reached
+  twice get an id, repeated short number lists are stored once, and plain objects name their keys
+  through a table of shapes. Output-only logs are emptied in a keyframe; their lengths are kept in
+  `logBase`, and voyages are kept from the oldest one still in flight. A restored engine continues
+  exactly as the original did, and `mergeHistory(record, live)` joins the record before the keyframe
+  with what the restored engine lived through. Both are checked by tests. Fallen realms drop their maps
+  and news (spymasters no longer steal maps from realms that have fallen). Keyframes of the default
+  world total 91 MB gzipped, from 1.4 MB at year 50 to 21 MB at year 800, mostly realms' bauble maps
+  and people. Bringing them down is part of milestone 9's deploy budget.
+- **No future:** the game never shows anything after the current day. A history's `until` is its last
+  day (today, in a live game). The replay's timeline ends there, while `historyDays` stays the calendar
+  anchor (t = 0 is the first day of year 800). The replay, the book, the start screen and the map draw
+  only from records up to that day, and a person appears only once born.
+- **Start screen:** the player picks a year (800 by default) and a home habitat among those held in that
+  year. They begin as a ship's captain born there, the child of a member of the court of the realm that
+  holds it (a person in the engine, recorded as `captain`). `?year=Y&home=H` skips the screen.
+- **Live engine:** a worker restores the keyframe before the start year, runs to the start day (showing
+  progress) and then follows the game clock. The page asks it for its output every few seconds and
+  rebuilds the history view (record + live), which ends today. At the highest warp the engine falls
+  behind the clock (about 120 days a second at year 800 with 10,000 habitats); the history then ends on
+  the engine's day, which is still never in the future. The old yearly society model still drives the
+  economy, merchant fleet and reputation of live play. The two do not agree yet: a realm in the
+  chronicle is not the polity the old model shows. They are unified later.
+- **The book of the Occupation** (B):
+  - Dynasties: realms (living, or found by search), the houses that ruled them and their reigns. A
+    person card shows life, traits, skills, reigns, spouse, ancestors and children, all up to today, and
+    links to the player's own family.
+  - Charts: one measure per year to today (people, habitats held, realms, wars, battles, trade, plague
+    and famine deaths, notable people, baubles mapped). Hovering shows a year's value; a click opens that
+    year's chronicle.
+- **Calendar:** the game clock shows Occupation years (year 800 at t = 0).
+
+Tuning and long runs (milestone 9) are next.
 
 ## 15. Open questions
 
 To settle when their milestone comes:
 
-- **Calendar**: are Occupation years counted from the arrival of the cradles (year 0) so that play in
-  "year 800" matches the chronicle, and does the existing 600-year default move to 800?
 - **Earlier Occupations**: how much of them should be known (names, eras, why they ended), since AIs,
   ruins and charts come from them?
 - **Tone limits**: how explicit should cruelty (sacks, slavery, plague deaths) be in the chronicle text?
-- **The player's standing**: when the player starts in a year, do they get a pre-made identity (a captain
-  with a history of their own) or start unknown?
 - **Seeds**: should more than one default world ship a full history, given the size?

@@ -154,6 +154,7 @@ export function scholarYear(e: HistoryEngine): void {
     const o = e.owner[h]!;
     if (o < 0) {
       a.ended = e.day;
+      a.archive.clear(); // nothing reads a closed academy's archive (it only weighs on keyframes)
       Sc.at[h] = NONE;
       continue;
     }
@@ -206,6 +207,7 @@ export function scholarYear(e: HistoryEngine): void {
       e.culture[h] = Math.max(0, e.culture[h]! - 0.15);
       // Maps kept nowhere else are lost.
       for (const b of a.archive.keys()) if (r.next() < 0.5) p.maps.delete(b);
+      a.archive.clear();
       note(e, S["academy burned"], a.id, h, o);
       e.counters.burned++;
       e.event(

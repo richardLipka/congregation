@@ -16,6 +16,11 @@ import { historyPath, launchFleet, restoreHistory, type WorldHistory } from "../
 import { bump } from "./shipActions";
 import { WARP_LEVELS } from "./store";
 import { ReplayPanel } from "./ReplayPanel";
+import { HistoryBook } from "./HistoryBook";
+import { LiveHistory } from "../hist/live";
+import { loadRecord } from "../hist/replay";
+import { dayOfT } from "../hist/calendar";
+import { worldCheck } from "../sim/society/society";
 
 export function App({ game }: { game: Game }) {
   const host = useRef<HTMLDivElement>(null);
@@ -31,6 +36,7 @@ export function App({ game }: { game: Game }) {
 
   useArrivalPause(game);
   useHistory(game);
+  useLive(game);
   useReach(game, nav);
 
   useEffect(() => {
@@ -77,7 +83,10 @@ export function App({ game }: { game: Game }) {
         const modes: MapMode[] = ["type", "polity", "prosperity", "standing", "plague", "reach"];
         game.store.set({ mapMode: modes[(modes.indexOf(s.mapMode) + 1) % modes.length]! });
       } else if (e.key === "r") {
-        game.store.set(s.replayOpen ? { replayOpen: false } : { replayOpen: true, paused: true });
+        if (s.replayOpen) closeReplay(game);
+        else game.store.set({ replayOpen: true, paused: true });
+      } else if (e.key === "b") {
+        game.store.set({ bookOpen: !s.bookOpen });
       } else if (e.key === "o") {
         game.store.set({ showOrbits: !s.showOrbits });
       }
@@ -113,6 +122,14 @@ export function App({ game }: { game: Game }) {
           onClose={() => game.store.set({ chronicleOpen: false })}
         />
       )}
+      {ui.bookOpen && !ui.replayOpen && (
+        <HistoryBook
+          game={game}
+          ui={ui}
+          onFocus={(id) => map?.focusOn(id)}
+          onClose={() => game.store.set({ bookOpen: false })}
+        />
+      )}
       <HistoryOverlay game={game} ui={ui} />
       {ui.navOpen && nav && (
         <NavComputer game={game} ui={ui} nav={nav} onClose={() => game.store.set({ navOpen: false })} />
@@ -120,7 +137,7 @@ export function App({ game }: { game: Game }) {
       <div className="help">
         Drag: rotate · Right-drag: pan · Wheel: zoom · Click: select · Double-click / F: follow · Shift+click:
         measure distance · Space: pause · , . : warp · T: target · N: nav computer · G: ship · H: chronicle ·
-        R: replay · M: map colours · O: orbits · Home: overview · Esc: clear
+        R: replay · B: book · M: map colours · O: orbits · Home: overview · Esc: clear
       </div>
     </div>
   );
@@ -153,7 +170,7 @@ function useHistory(game: Game): void {
           channel.port2.postMessage(null);
         } else {
           soc.applyNames();
-          game.fleet = launchFleet(soc, game.eph, seed);
+          game.fleet = launchFleet(soc, game.eph, seed, undefined, game.clock.t);
           game.store.set({ historyYear: soc.year });
         }
       };
@@ -169,7 +186,9 @@ function useHistory(game: Game): void {
         const { society, fleet } = restoreHistory(game.world, game.eph, h);
         society.applyNames();
         game.society = society;
-        game.fleet = fleet;
+        // The stored fleet sails at the end of the history; a game begun earlier launches its own.
+        game.fleet =
+          game.clock.t === 0 ? fleet : launchFleet(society, game.eph, seed, undefined, game.clock.t);
         game.store.set({ historySource: "stored", historyYear: society.year });
       })
       .catch((err: unknown) => {
@@ -181,6 +200,63 @@ function useHistory(game: Game): void {
       channel.port1.close();
     };
   }, [game]);
+}
+
+/**
+ * The live history: load the record of this world, restore the history engine at the start year in a
+ * worker, keep it in step with the game clock, and keep game.replay showing its history up to today.
+ */
+function useLive(game: Game): void {
+  useEffect(() => {
+    let cancelled = false;
+    let live: LiveHistory | null = null;
+    const { seed } = game.world.config;
+    const count = game.world.habitats.length;
+    const base = import.meta.env.BASE_URL ?? "/";
+    loadRecord(seed, count, worldCheck(game.world), base)
+      .then((rec) => {
+        if (cancelled) return;
+        if (!rec) {
+          game.store.set({ liveMissing: true });
+          return;
+        }
+        live = new LiveHistory(rec, seed, count, game.start.year, game.start.home, base);
+        game.live = live;
+        live.subscribe(() => {
+          const ui = game.store.get();
+          // The replay shows the live history; while it is open, keep the day it shows.
+          if (live!.view && live!.view !== game.replay) {
+            const old = game.replay;
+            if (old && ui.replayOpen) live!.view.seek(Math.min(old.day, live!.view.days));
+            game.replay = live!.view;
+          }
+          game.store.set({ liveVersion: ui.liveVersion + 1 });
+        });
+        game.store.set({ liveVersion: game.store.get().liveVersion + 1 });
+      })
+      .catch((err: unknown) => console.warn("No recorded history for the live game:", err));
+    const id = setInterval(() => {
+      if (!live) return;
+      live.advanceTo(dayOfT(game.clock.t));
+      if (!game.store.get().replayOpen) live.refresh();
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+      live?.dispose();
+      game.live = null;
+    };
+  }, [game]);
+}
+
+/** Close the replay: the history shown returns to today. */
+export function closeReplay(game: Game): void {
+  const rp = game.replay;
+  if (rp) {
+    rp.playing = false;
+    rp.seek(rp.days);
+  }
+  game.store.set({ replayOpen: false, replayView: null });
 }
 
 /** Opening the navigation computer pauses time so the transfer windows stay valid while you choose. */

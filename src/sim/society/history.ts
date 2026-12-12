@@ -23,10 +23,16 @@ export function historyPath(seed: number, count: number): string {
   return `worlds/w${seed}-${count}.json`;
 }
 
-/** Start the merchant fleet half a year before play and sail it up to t = 0. */
-export function launchFleet(society: Society, eph: Ephemeris, seed: number, size = FLEET_SIZE): Fleet {
-  const fleet = new Fleet(society, eph, size, seed, -0.5 * YEAR);
-  fleet.warmUp(0);
+/** Start the merchant fleet half a year before play and sail it up to the start of play (t0). */
+export function launchFleet(
+  society: Society,
+  eph: Ephemeris,
+  seed: number,
+  size = FLEET_SIZE,
+  t0 = 0,
+): Fleet {
+  const fleet = new Fleet(society, eph, size, seed, t0 - 0.5 * YEAR);
+  fleet.warmUp(t0);
   return fleet;
 }
 

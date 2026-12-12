@@ -1044,3 +1044,138 @@ button.link:hover {
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* Start screen: the year to begin in and a home habitat. */
+.start-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, #1b2433, #0b0f16 70%);
+}
+.panel.start {
+  width: min(560px, 92vw);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 20px 24px;
+}
+.panel.start h2 {
+  letter-spacing: 0.3em;
+  margin: 0 0 4px;
+}
+.start-year {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+.start-year input[type="number"] {
+  width: 5em;
+}
+.start-year input[type="range"] {
+  flex: 1;
+}
+.start-search {
+  width: 100%;
+  margin: 8px 0 4px;
+}
+.start-homes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow: auto;
+}
+.start-homes button {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  padding: 3px 6px;
+  color: inherit;
+  cursor: pointer;
+}
+.start-homes button.active {
+  border-color: var(--accent);
+}
+.panel.start .primary {
+  margin-top: 12px;
+  padding: 6px 24px;
+}
+
+/* The book of the Occupation: dynasties and charts. */
+.history-book .tabs {
+  margin: 0 0 0 12px;
+}
+.book-dyn {
+  display: grid;
+  grid-template-columns: 200px 1fr 1fr;
+  gap: 12px;
+  font-size: 12px;
+}
+.book-realms ul,
+.book-reigns ol {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+  max-height: 300px;
+  overflow: auto;
+}
+.book-realms input {
+  width: 100%;
+}
+.link.active {
+  color: var(--accent);
+  font-weight: bold;
+}
+.book-person h4,
+.book-reigns h4 {
+  margin: 2px 0 4px;
+}
+.book-person p {
+  margin: 3px 0;
+}
+.book-chart {
+  width: 100%;
+  max-width: 820px;
+  cursor: crosshair;
+  display: block;
+  margin-top: 6px;
+}
+.book-chart .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.book-chart .tick,
+.book-chart .tip {
+  fill: var(--muted);
+  font-size: 10px;
+}
+.book-chart .tip {
+  fill: var(--text);
+  font-size: 11px;
+}
+.book-chart .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.book-chart .cross,
+.book-chart .picked {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.book-chart .picked {
+  stroke: var(--text);
+  stroke-dasharray: 3 3;
+}
+.book-chart .dot {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.book-charts .seg {
+  flex-wrap: wrap;
+}

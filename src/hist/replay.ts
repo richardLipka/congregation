@@ -94,13 +94,19 @@ export class HistoryReplay {
     this.seek(0);
   }
 
+  /** Last day of the record: the end of the history, or today in a live game (nothing after it exists). */
   get days(): number {
+    return this.index.until ?? this.index.historyDays;
+  }
+
+  /** Day of game time 0 (the calendar's anchor: the end of the 800 recorded years). */
+  get anchor(): number {
     return this.index.historyDays;
   }
 
   /** Game time (s) of the replay day: the map draws the system at this time. */
   get t(): number {
-    return tOfDay(this.day, this.days);
+    return tOfDay(this.day, this.anchor);
   }
 
   get year(): number {
@@ -250,6 +256,72 @@ export class HistoryReplay {
       parent: a.personParent[x]!,
       spouse: a.personSpouse[x]!,
     };
+  }
+
+  /** Whether a person exists on the replay day (born by then: nobody is shown before their birth). */
+  known(x: number): boolean {
+    return x >= 0 && x < this.data.arrays.personBorn.length && this.data.arrays.personBorn[x]! <= this.day;
+  }
+
+  /** Year of birth, and year of death (−1: living on the replay day). */
+  lifespan(x: number): { born: number; died: number } {
+    const a = this.data.arrays;
+    const d = a.personDied[x]!;
+    return { born: yearOfDay(a.personBorn[x]!), died: d >= 0 && d <= this.day ? yearOfDay(d) : -1 };
+  }
+
+  /** Children of a person born by the replay day, eldest first. */
+  children(x: number): number[] {
+    if (!this.kids) {
+      const par = this.data.arrays.personParent;
+      this.kids = new Map();
+      for (let k = 0; k < par.length; k++) {
+        const p = par[k]!;
+        if (p < 0) continue;
+        let l = this.kids.get(p);
+        if (!l) this.kids.set(p, (l = []));
+        l.push(k);
+      }
+    }
+    return (this.kids.get(x) ?? []).filter((k) => this.known(k));
+  }
+  private kids: Map<number, number[]> | null = null;
+
+  /** Reigns a person held by the replay day: realm, first and last day (−1: reigning), end. */
+  reignsOf(x: number): { polity: number; from: number; to: number; end: number }[] {
+    const r = this.data.arrays.reign;
+    const out = [];
+    for (let k = 0; k < r.length; k += 5) {
+      if (r[k + 1] !== x || r[k + 2]! > this.day) continue;
+      const to = r[k + 3]!;
+      const over = to >= 0 && to <= this.day;
+      out.push({ polity: r[k]!, from: r[k + 2]!, to: over ? to : -1, end: over ? r[k + 4]! : 0 });
+    }
+    return out;
+  }
+
+  /** Houses (family names) that have ruled a realm by the replay day, with their reigns, first-ruled order. */
+  houses(polity: number): { family: string; reigns: number; from: number; to: number }[] {
+    const fam = this.data.arrays.personFamily;
+    const byName = new Map<string, { family: string; reigns: number; from: number; to: number }>();
+    for (const r of this.reigns(polity)) {
+      const f = FAMILY[fam[r.person]!]!;
+      const h = byName.get(f) ?? { family: f, reigns: 0, from: r.from, to: r.to };
+      h.reigns++;
+      h.to = r.to; // reigns come in order: the house's last reign ends its rule (−1: rules now)
+      byName.set(f, h);
+    }
+    return [...byName.values()];
+  }
+
+  /** The realm a person served (their polity when last recorded). */
+  personPolity(x: number): number {
+    return this.data.arrays.personPolity[x]!;
+  }
+
+  /** Parent of a person (−1: none recorded). */
+  parentOf(x: number): number {
+    return this.data.arrays.personParent[x]!;
   }
 
   /** Title of a polity's ruler. */
@@ -587,8 +659,9 @@ export class HistoryReplay {
   epochs(): Epoch[] {
     const out: Epoch[] = [{ day: 0, label: "The landing" }];
     // The deadliest plagues.
+    const end = this.days;
     for (const s of [...(this.index.strains ?? [])]
-      .filter((s) => s.deaths > 1e5)
+      .filter((s) => s.day <= end && s.deaths > 1e5)
       .sort((a, b) => b.deaths - a.deaths)
       .slice(0, 6))
       out.push({ day: s.day, label: `${s.name.charAt(0).toUpperCase()}${s.name.slice(1)} breaks out` });
@@ -609,14 +682,15 @@ export class HistoryReplay {
     }
     // The great wars: the most battles and conquests.
     const great = [...this.index.wars]
-      .filter((w) => w.battles + w.takenA + w.takenD >= 6)
+      .filter((w) => w.start <= end && (w.end < 0 || w.end <= end) && w.battles + w.takenA + w.takenD >= 6)
       .sort((a, b) => b.battles + b.takenA + b.takenD - (a.battles + a.takenA + a.takenD))
       .slice(0, 12);
     for (const w of great) out.push({ day: w.start, label: `The ${w.name} begins` });
     for (let y = 100; y < this.index.years; y += 100)
       out.push({ day: Math.ceil(y * DAYS_PER_YEAR), label: "a new century" });
-    out.push({ day: this.days, label: "The present" });
-    return out.sort((a, b) => a.day - b.day);
+    out.push({ day: end, label: "The present" });
+    // Nothing after the end of this history (today, in a live game).
+    return out.filter((ep) => ep.day <= end).sort((a, b) => a.day - b.day);
   }
 }
 
@@ -630,19 +704,30 @@ export async function loadReplay(
   check: number,
   base = import.meta.env?.BASE_URL ?? "/",
 ): Promise<HistoryReplay | null> {
+  const data = await loadRecord(seed, count, check, base);
+  return data ? new HistoryReplay(data) : null;
+}
+
+/** The recorded history of a world, decoded (null if missing or recorded for another world). */
+export async function loadRecord(
+  seed: number,
+  count: number,
+  check: number,
+  base = import.meta.env?.BASE_URL ?? "/",
+): Promise<HistoryData | null> {
   const dir = `${base}${historyDir(seed, count)}`;
   const res = await fetch(`${dir}/index.json`);
-  if (!res.ok) return null;
+  if (!res.ok || !res.headers.get("content-type")?.includes("json")) return null;
   const index = (await res.json()) as HistoryIndex;
   if (index.check !== check) return null;
   const bin = await fetch(`${dir}/history.bin.gz`);
   if (!bin.ok) return null;
   const arrays = unpackArrays(index.sections, await gunzip(await bin.arrayBuffer()));
-  return new HistoryReplay({ index, arrays });
+  return { index, arrays };
 }
 
 /** Unpack gzip bytes (unless a server already did, sending them with Content-Encoding: gzip). */
-async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
+export async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   const b = new Uint8Array(buf);
   if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
   const stream = new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"));

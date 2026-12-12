@@ -5,7 +5,7 @@
 //   npm run history -- --seed 7 --count 3000 --years 200
 //
 // The engine is TypeScript; Vite's SSR loader runs it under Node without a build step.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 const fmtN = (n) =>
@@ -37,6 +37,7 @@ try {
   const { HistoryEngine } = await server.ssrLoadModule("/src/hist/engine.ts");
   const { historyDir, unpackArrays } = await server.ssrLoadModule("/src/hist/record.ts");
   const { healthReport } = await server.ssrLoadModule("/src/hist/report.ts");
+  const { keyframeName, keyframeYears, writeKeyframe } = await server.ssrLoadModule("/src/hist/keyframe.ts");
 
   const world = generateWorld({ seed: opt.seed, habitatCount: opt.count });
   const eph = new Ephemeris(
@@ -45,7 +46,18 @@ try {
   );
   const engine = new HistoryEngine(world, eph, opt.years ? { years: opt.years } : {});
   const t0 = Date.now();
+  const dir = resolve(root, "public", historyDir(opt.seed, opt.count));
+  mkdirSync(dir, { recursive: true });
+  // Old keyframes belong to the old history.
+  for (const f of readdirSync(dir)) if (/^key-\d+\.bin\.gz$/.test(f)) rmSync(resolve(dir, f));
+  const keys = new Set(keyframeYears(engine.config.years));
+  let keyBytes = 0;
   engine.run(engine.days, (year) => {
+    if (keys.has(year)) {
+      const gz = gzipSync(writeKeyframe(engine), { level: 6 });
+      writeFileSync(resolve(dir, keyframeName(year)), gz);
+      keyBytes += gz.length;
+    }
     if (year % opt.every === 0) {
       const s = engine.stats[engine.stats.length - 1];
       const sec = (Date.now() - t0) / 1000;
@@ -64,8 +76,6 @@ try {
     }
   });
   const { index, bytes } = engine.output();
-  const dir = resolve(root, "public", historyDir(opt.seed, opt.count));
-  mkdirSync(dir, { recursive: true });
   const json = JSON.stringify(index);
   writeFileSync(resolve(dir, "index.json"), json);
   const gz = gzipSync(bytes, { level: 9 });
@@ -76,7 +86,7 @@ try {
   console.log(
     `→ ${dir}: index ${(json.length / 1e6).toFixed(2)} MB, history.bin ${(bytes.length / 1e6).toFixed(2)} MB ` +
       `(${(gz.length / 1e6).toFixed(2)} MB gzipped), ` +
-      `${index.run.seconds.toFixed(0)} s`,
+      `keyframes ${(keyBytes / 1e6).toFixed(2)} MB gzipped, ${index.run.seconds.toFixed(0)} s`,
   );
 } finally {
   await server.close();

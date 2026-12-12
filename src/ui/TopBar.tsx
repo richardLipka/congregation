@@ -1,6 +1,6 @@
 import type { Game } from "../game";
 import { formatSimTime } from "../sim/time";
-import { useTicker } from "./App";
+import { closeReplay, useTicker } from "./App";
 import { WARP_LABELS, type UiState } from "./store";
 
 export function TopBar({ game, ui, onOverview }: { game: Game; ui: UiState; onOverview: () => void }) {
@@ -41,8 +41,16 @@ export function TopBar({ game, ui, onOverview }: { game: Game; ui: UiState; onOv
         ☰ Chronicle
       </button>
       <button
+        className={ui.bookOpen ? "active" : ""}
+        onClick={() => store.set({ bookOpen: !ui.bookOpen })}
+        title="Dynasties and charts of the Occupation, up to today (B)"
+        data-testid="open-book"
+      >
+        📜 Book
+      </button>
+      <button
         className={ui.replayOpen ? "active" : ""}
-        onClick={() => store.set(ui.replayOpen ? { replayOpen: false } : { replayOpen: true, paused: true })}
+        onClick={() => (ui.replayOpen ? closeReplay(game) : store.set({ replayOpen: true, paused: true }))}
         title="Replay the recorded history of the Occupation (R)"
         data-testid="open-replay"
       >

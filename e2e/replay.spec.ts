@@ -4,7 +4,7 @@ test("replay of the recorded history: timeline, epochs and ships in flight", asy
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/");
+  await page.goto("/?year=800");
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
 
   await page.getByTestId("open-replay").click();

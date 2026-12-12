@@ -1,14 +1,18 @@
+import { DAYS_PER_YEAR, HISTORY_DAYS } from "../hist/calendar";
 import { DAY, YEAR } from "./constants";
 
-/** Formats simulation time (seconds since epoch) as "Year 1, day 001, 00:00". */
+/**
+ * Formats game time as a date of the Occupation, "Year 800, day 012, 09:14". The game clock counts
+ * seconds from the end of the 800 recorded years (t = 0 is the first day of year 800).
+ */
 export function formatSimTime(t: number): string {
-  const year = Math.floor(t / YEAR);
-  const rem = t - year * YEAR;
-  const day = Math.floor(rem / DAY);
-  const secs = rem - day * DAY;
+  const day = t / DAY + HISTORY_DAYS;
+  const year = Math.floor(day / DAYS_PER_YEAR);
+  const d = day - year * DAYS_PER_YEAR;
+  const secs = (d - Math.floor(d)) * DAY;
   const hh = Math.floor(secs / 3600);
   const mm = Math.floor((secs - hh * 3600) / 60);
-  return `Year ${year + 1}, day ${String(day + 1).padStart(3, "0")}, ${pad(hh)}:${pad(mm)}`;
+  return `Year ${year}, day ${String(Math.floor(d)).padStart(3, "0")}, ${pad(hh)}:${pad(mm)}`;
 }
 
 /** Formats a duration in seconds compactly, e.g. "42 min 07 s", "3.2 d", "1.41 yr". */

@@ -19,7 +19,7 @@ test("history of the Occupation: political map, habitat society and chronicle", 
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/?seed=13&count=3000");
+  await page.goto("/?seed=13&count=3000&year=800");
 
   // The history runs in slices with a progress overlay, then disappears.
   await expect(page.getByTestId("history-progress")).toBeHidden({ timeout: 60_000 });
@@ -119,7 +119,7 @@ test("the default world loads its stored history and fleet", async ({ page }) =>
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/");
+  await page.goto("/?year=800");
   await expect(page.getByTestId("history-progress")).toBeHidden({ timeout: 30_000 });
   const state = await page.evaluate(() => {
     const g = (window as unknown as Hook).__congregation;

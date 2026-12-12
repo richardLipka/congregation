@@ -1,6 +1,14 @@
 import { AU, C, G0 } from "../sim/constants";
 import { formatDuration } from "../sim/time";
 
+/** People, compactly: "2.41 bn", "13.2 M", "450 k". */
+export const fmtPop = (p: number) =>
+  p >= 1e9
+    ? `${(p / 1e9).toFixed(2)} bn`
+    : p >= 1e6
+      ? `${(p / 1e6).toFixed(1)} M`
+      : `${Math.round(p / 1000)} k`;
+
 export const fmtAU = (m: number, digits = 3) => `${(m / AU).toFixed(digits)} AU`;
 export const fmtKm = (m: number) =>
   m >= 1e6 ? `${(m / 1e3).toExponential(2).replace("e+", "·10^")} km` : `${(m / 1e3).toFixed(2)} km`;

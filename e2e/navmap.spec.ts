@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("nav map loads, time runs, search selects and focuses a habitat", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/?seed=13&count=2000");
+  await page.goto("/?seed=13&count=2000&year=800");
   // Let the startup history of the Occupation finish so it does not compete with the frame loop.
   await expect(page.getByTestId("history-progress")).toBeHidden({ timeout: 90_000 });
 

@@ -14,7 +14,7 @@ test("plan a sail spiral to a target, see the closest approach, depart and fly",
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/?seed=13&count=3000");
+  await page.goto("/?seed=13&count=3000&year=800");
   // Let the startup history of the Occupation finish so it does not compete with the frame loop.
   await expect(page.getByTestId("history-progress")).toBeHidden({ timeout: 90_000 });
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");

@@ -243,6 +243,14 @@ export class HistoryEngine {
   readonly warLog: number[] = [];
   /** Fleet besieging each habitat (−1: none). */
   readonly besieged: Int32Array;
+  /**
+   * Index of the first voyage kept in `voyages`, and the lengths the output logs had when they were
+   * emptied (a keyframe keeps only what the engine still needs; the record holds the rest).
+   */
+  voyageBase = 0;
+  logBase: Record<string, number> = {};
+  /** The player's captain (a person), once a live game has begun (−1: none). */
+  captain = NONE;
   private readonly voyages: VoyageLog = {
     kind: [],
     from: [],
@@ -605,6 +613,9 @@ export class HistoryEngine {
     if (p.ended >= 0) return;
     p.ended = this.day;
     captureMaps(this, p);
+    // Nothing reads a fallen realm's maps or news again: let them go (they only weigh on keyframes).
+    p.maps.clear();
+    p.intel.clear();
     for (const q of [...p.allies, ...p.pacts, ...p.embargo]) {
       const o = this.polities[q]!;
       o.allies.delete(p.id);
@@ -849,7 +860,7 @@ export class HistoryEngine {
     load: number,
   ): void {
     const v = this.voyages;
-    const id = v.kind.length;
+    const id = this.voyageBase + v.kind.length;
     v.kind.push(kind);
     v.from.push(from);
     v.to.push(to);
@@ -871,7 +882,7 @@ export class HistoryEngine {
       return;
     }
     const v = this.voyages;
-    const k = e.voyage;
+    const k = e.voyage - this.voyageBase;
     this.inFlight--;
     if (v.kind[k] === 2) {
       fleetArrives(this, v.load[k]!);
@@ -931,6 +942,35 @@ export class HistoryEngine {
       out.push(j);
     }
     return out;
+  }
+
+  /**
+   * The player's captain enters history: born at a habitat 25–45 years ago, a child of a notable family
+   * of the realm that holds it (to whom they owe service). The captain is not among the living the
+   * engine ages and kills: their life is the player's.
+   */
+  createCaptain(home: number): number {
+    const r = this.rng;
+    const pol = this.owner[home]!;
+    const p = pol >= 0 ? this.polities[pol]! : null;
+    // A parent: a living member of the realm's court, if there is one.
+    let parent = NONE;
+    if (p) {
+      const court = [p.ruler, ...p.seats, p.heir].filter((x) => x >= 0 && this.people.alive(x));
+      const older = court.filter((x) => this.people.age(x, this.day) > 50);
+      const pool = older.length ? older : court;
+      if (pool.length) parent = pool[Math.floor(r.next() * pool.length)]!;
+    }
+    const x = this.people.create(this.day, r.range(25, 45), home, pol, parent);
+    this.captain = x;
+    this.event(
+      "reign",
+      `${this.people.name(x)} takes command of a ship at ${this.hname(home)}${p ? `, sworn to the ${p.name}` : ""}`,
+      [home],
+      p ? [p.id] : [],
+      [x],
+    );
+    return x;
   }
 
   /** A new realm takes an empty habitat (pirates' confederacies): settle it and found a court. */
@@ -1508,6 +1548,11 @@ export class HistoryEngine {
       check: worldCheck(this.world),
       years: this.config.years,
       historyDays: this.days,
+      until: this.day,
+      ...(this.captain >= 0 ? { captain: this.captain } : {}),
+      ...(this.voyageBase > 0 || Object.keys(this.logBase).length
+        ? { base: { logs: this.logBase, voyages: this.voyageBase } }
+        : {}),
       polities,
       wars,
       baubles: Array.from(B.hab, (h, b) => ({

@@ -29,6 +29,8 @@ export interface UiState {
   mapMode: MapMode;
   /** Chronicle (polities, wars, history) panel open. */
   chronicleOpen: boolean;
+  /** The book of the Occupation (dynasties and charts, up to today). */
+  bookOpen: boolean;
   /** Show sunjammer traffic on the map. */
   showTraffic: boolean;
   /** Occupation year reached by the history simulation (progress while it runs at startup). */
@@ -45,6 +47,10 @@ export interface UiState {
   replayPlague: boolean;
   /** Colour the replay map by faith. */
   replayFaith: boolean;
+  /** Bumped when the live history changes (its status or its view of today). */
+  liveVersion: number;
+  /** No recorded history ships for this world (no live history, no replay). */
+  liveMissing: boolean;
   fps: number;
 }
 
@@ -82,6 +88,7 @@ export function createUiStore(): Store<UiState> {
     navOpen: false,
     mapMode: "type",
     chronicleOpen: false,
+    bookOpen: false,
     showTraffic: true,
     historyYear: 0,
     historyView: null,
@@ -90,6 +97,8 @@ export function createUiStore(): Store<UiState> {
     replayView: null,
     replayPlague: false,
     replayFaith: false,
+    liveVersion: 0,
+    liveMissing: false,
     fps: 0,
   });
 }

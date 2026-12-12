@@ -16,7 +16,7 @@ test("navigation computer: plan a transfer, engage the autopilot, arrive and doc
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/?seed=13&count=3000");
+  await page.goto("/?seed=13&count=3000&year=800");
   // Let the startup history of the Occupation finish so it does not compete with the frame loop.
   await expect(page.getByTestId("history-progress")).toBeHidden({ timeout: 90_000 });
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
@@ -88,7 +88,7 @@ test("reach map and a voyage through refuelling stops", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/");
+  await page.goto("/?year=800");
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
   await page.evaluate(() => (window as unknown as Hook).__congregation.store.set({ paused: true }));
 
@@ -121,7 +121,7 @@ test("refit yard: rebuild the sunjammer with a bigger sail", async ({ page }) =>
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/");
+  await page.goto("/?year=800");
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
   await page.evaluate(() => (window as unknown as Hook).__congregation.store.set({ paused: true }));
 

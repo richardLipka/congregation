@@ -771,7 +771,7 @@ export function baubleYear(e: HistoryEngine): void {
     // Spymasters steal them.
     const spy = p.seats[2]!;
     if (spy >= 0 && e.people.alive(spy) && r.next() < e.people.skill(spy, S.intrigue) / 80) {
-      const targets = e.neighbourRealms(p);
+      const targets = e.neighbourRealms(p).filter((q) => e.polities[q]!.ended < 0);
       const q = targets.length ? e.polities[targets[Math.floor(r.next() * targets.length)]!]! : null;
       if (q && q.maps.size) {
         let bestB = NONE;
