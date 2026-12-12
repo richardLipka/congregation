@@ -25,6 +25,9 @@ Decisions taken with the author (December 2026):
 | Dangers | Plagues and blights, trapped crews, eruptions, waking baubles, hostile AIs |
 | Other actors | Faiths and cults, guilds and companies, pirates and outcasts, scholars and pattern-keepers, slave hunters, AI systems of earlier Occupations |
 | Replay | Map at any date, leaders and dynasties, bauble atlas, charts linked to the chronicle |
+| Settlement pace | Set by the economy, not by a target curve. Collapses and crashes empty habitats, and outlying ones are harder to resettle, so a frontier persists |
+| Population | No target: whatever the model gives, flagged only when absurd |
+| Trade records | Larger convoys are recorded as ships on their real arcs; all trade is kept as yearly totals per lane |
 
 ---
 
@@ -521,22 +524,71 @@ Each milestone ends with a run that produces a history and a replay to look at.
 
 Milestones 1–3 give a playable "history viewer" on their own. Each later milestone adds a system to it.
 
-**Status.** Milestone 1 is implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`):
+**Status.** Milestones 1–3 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
+
+Milestone 1, skeleton and replay:
 
 - **Clock and queue:** a daily clock with an event queue (binary heap by day, then scheduling order).
-- **Transfers:** a transfer service searching 12 departure dates × 10 flight times of Lambert transfers,
-  each costed with the sail-first budget.
-- **Settlement:** five cradles land on day 0. Habitats grow logistically and send colony ships to one of
-  the three cheapest free habitats nearby (48 precomputed neighbours by estimated Δv), or anywhere when
-  none is free nearby. Settlement happens when a ship arrives. Colonies more than 3.5 km/s from their
-  capital may found a polity of their own.
-- **Recording:** voyages with their transfer conics, an ownership log, yearly populations, events and
-  yearly statistics, written as `index.json` and `history.bin`.
-- **Replay:** a timeline, speeds, epoch jumps, polity colours on the replay day and ships drawn on their
+- **Transfers:** a transfer service searching departure dates × flight times of Lambert transfers, each
+  costed with the sail-first budget. Colony ships get 12 × 10 cells; convoys get a quicker 6 × 4 search.
+- **Recording:** voyages with their transfer conics, ownership and population logs, events and yearly
+  statistics, written as `index.json` and `history.bin` (format 2).
+- **Replay:** a timeline, speeds, epoch jumps, polity colours on the replay day, and ships drawn on their
   conics.
 
-The default world runs 800 years in a few minutes. Settlement still lacks an economy (milestone 2), so
-its pace is tuned by growth and colonising rates alone.
+Milestone 2, habitats and polities (`engine.ts`, `lanes.ts`, `params.ts`):
+
+- **Monthly habitat update** (staggered over 30 days):
+  - agriculture and industry grow toward their potentials;
+  - integrity is restored by industry and wealth, and worn by age, poverty, isolation from trade and
+    small size;
+  - population follows food and housing (logistic growth, overshoot losses, famine);
+  - wealth, tax, culture, unrest and loyalty to the capital (which falls with Δv beyond easy rule).
+- **Trade lanes** link each habitat to its six cheapest neighbours:
+  - volume follows output, complementarity, Δv, politics (same realm, allied, neutral, embargoed) and a
+    transfer-window factor from the two orbits' phasing, so trade swells and ebbs with synodic windows;
+  - food flows from farm worlds to the others;
+  - the larger cargoes sail as convoys on real transfers (about 300 a year recorded), and every lane's
+    yearly total is kept.
+- **Settlement by the economy:** a habitat sends colonists when crowded and rich enough. Settlers carry
+  half their home's development, and targets are scored by size, state, potential, Δv and taint.
+- **Collapses and a frontier.** A habitat empties when its people die or flee, and settlers shun it for
+  decades (taint fades with a 120-year half-life). Causes:
+  - farm failures and breaches;
+  - great solar storms, which strike inner habitats hardest;
+  - financial crashes that spread to dependent trade partners as depressions;
+  - flight from habitats below critical integrity.
+- **Polities change by simple rules:**
+  - disloyal, restless habitats secede with their disloyal neighbours;
+  - far colonies declare independence;
+  - a capital that is lost moves;
+  - empty realms end.
+
+Milestone 3, people and leaders (`people.ts`, `council.ts`):
+
+- **Notable people** (rulers, consorts, children, heirs and four council seats) with:
+  - 22 traits in opposed pairs;
+  - five skills;
+  - opinions from traits, kinship and fading memories (grudges fade slowly);
+  - Gompertz ageing.
+- **Monthly councils:** the ruler picks one action by a softmax over utilities shaped by traits, goals
+  and opinions:
+  - colony drives, restoration, academies, famine relief, taxes;
+  - letting a restless habitat go, purges;
+  - alliances, trade pacts, dynastic marriages, embargoes;
+  - demands that small neighbours submit.
+  Dealings with one neighbour wait eight years.
+- **Succession:** by heredity or by council election. Minors rule with regents. A rival claimant may
+  split the realm. A ruler whose consort reigns elsewhere may unite the crowns.
+- **Plots:** they grow among disaffected, scheming courtiers. Spymasters may uncover them. They end in
+  coups, assassinations or executions. Rulers earn epithets at the end of their reigns.
+- **Replay:** the realm in focus (government, ruler with age and traits, allies, past rulers and how
+  each reign ended), convoys in amber, emptied habitats in dull red, and epochs for great storms,
+  depressions and great splits.
+
+The default world records 800 years in about half an hour (`npm run history`), and the health report
+checks settlement, polities, collapses, convoys, coups, chronicle density and reign length. War
+(milestone 4) is next: until then, rivalry shows as insults, embargoes and demands.
 
 ## 15. Open questions
 

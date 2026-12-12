@@ -4,7 +4,10 @@ import { HistoryEngine } from "../src/hist/engine";
 import { EventQueue } from "../src/hist/queue";
 import { decodePop, encodePop, unpackArrays } from "../src/hist/record";
 import { HistoryReplay } from "../src/hist/replay";
+import { Lanes } from "../src/hist/lanes";
+import { People, T, TRAITS } from "../src/hist/people";
 import { healthChecks } from "../src/hist/report";
+import { Rng } from "../src/sim/rng";
 import { TransferService } from "../src/hist/transfer";
 import { DAY, SUN_GM } from "../src/sim/constants";
 import { Ephemeris } from "../src/sim/ephemeris";
@@ -77,7 +80,8 @@ describe("transfer service", () => {
 });
 
 describe("history engine", () => {
-  const engine = new HistoryEngine(world, eph, { years: 120 });
+  const YEARS = 220;
+  const engine = new HistoryEngine(world, eph, { years: YEARS });
   engine.run();
   const { index, bytes } = engine.output();
   const arrays = unpackArrays(index.sections, bytes.slice().buffer);
@@ -88,24 +92,53 @@ describe("history engine", () => {
       index.polities.filter((p) => p.parent === null).length,
     );
     const last = index.stats[index.stats.length - 1]!;
-    expect(last.year).toBe(120);
-    expect(last.settled).toBeGreaterThan(index.polities.length * 3);
+    expect(last.year).toBe(YEARS);
+    expect(last.everSettled).toBeGreaterThan(20);
     expect(arrays.voyageDep.length).toBeGreaterThan(10);
-    // Every settlement after the landing follows the arrival of a colony ship.
+    // Every settlement (an empty habitat taken) after the landing follows the arrival of a colony ship.
     const log = arrays.ownerLog;
+    const owner = new Int32Array(index.count).fill(-1);
+    let settlements = 0;
     for (let p = 0; p < log.length; p += 3) {
-      if (log[p] === 0) continue;
       const h = log[p + 1]!;
+      const was = owner[h]!;
+      owner[h] = log[p + 2]!;
+      if (log[p] === 0 || was >= 0 || log[p + 2]! < 0) continue;
+      settlements++;
       let ok = false;
       for (let v = 0; v < arrays.voyageTo.length; v++)
-        if (arrays.voyageTo[v] === h && arrays.voyageArr[v] === log[p]) ok = true;
+        if (arrays.voyageKind[v] === 0 && arrays.voyageTo[v] === h && arrays.voyageArr[v] === log[p])
+          ok = true;
       expect(ok).toBe(true);
     }
-    expect(healthChecks(index).length).toBeGreaterThan(3);
+    expect(settlements).toBeGreaterThan(10);
+    expect(healthChecks(index, arrays).length).toBeGreaterThan(5);
+  });
+
+  it("records rulers whose reigns follow one another while they live", () => {
+    const r = arrays.reign;
+    expect(r.length / 5).toBeGreaterThanOrEqual(index.polities.length);
+    const lastEnd = new Map<number, number>();
+    for (let k = 0; k < r.length; k += 5) {
+      const [pol, person, from, to] = [r[k]!, r[k + 1]!, r[k + 2]!, r[k + 3]!];
+      expect(person).toBeLessThan(arrays.personBorn.length);
+      expect(arrays.personBorn[person]!).toBeLessThanOrEqual(from);
+      if (to >= 0) expect(to).toBeGreaterThanOrEqual(from);
+      // A ruler cannot reign after death.
+      const died = arrays.personDied[person]!;
+      if (died >= 0) expect(to).toBeGreaterThanOrEqual(0);
+      if (died >= 0) expect(to).toBeLessThanOrEqual(died);
+      // Reigns of one polity do not overlap.
+      expect(from).toBeGreaterThanOrEqual(lastEnd.get(pol) ?? 0);
+      lastEnd.set(pol, to >= 0 ? to : Infinity);
+    }
+    // Convoys and colony ships are both recorded.
+    expect(arrays.voyageKind.some((k) => k === 1)).toBe(true);
+    expect(arrays.laneYear.length).toBe(arrays.laneA.length * index.stats.length);
   });
 
   it("is deterministic", () => {
-    const again = new HistoryEngine(world, eph, { years: 120 });
+    const again = new HistoryEngine(world, eph, { years: YEARS });
     again.run();
     const o = again.output();
     expect(Buffer.from(o.bytes).equals(Buffer.from(bytes))).toBe(true);
@@ -133,5 +166,62 @@ describe("history engine", () => {
     const tgt = eph.stateAt(arrays.voyageTo[v]!, tOfDay(arr - 1e-4, index.historyDays));
     expect(norm(sub(ship, [tgt.x, tgt.y, tgt.z]))).toBeLessThan(2e7);
     expect(rp.epochs()[0]!.day).toBe(0);
+    // Rulers on the last day: each living polity has one, with a name and an age.
+    rp.seek(rp.days);
+    for (const [p] of rp.holdings()) {
+      const reigns = rp.reigns(p);
+      expect(reigns.length).toBeGreaterThan(0);
+      const now = reigns[reigns.length - 1]!;
+      expect(now.to).toBe(-1);
+      const who = rp.person(now.person);
+      expect(who.alive).toBe(true);
+      expect(who.age).toBeGreaterThanOrEqual(0);
+      expect(who.name).toMatch(/^\S+ \S+/);
+      expect(Array.isArray(rp.allies(p))).toBe(true);
+    }
+  });
+});
+
+describe("people and lanes", () => {
+  it("never gives a person both of an opposed pair of traits", () => {
+    const P = new People(new Rng(5));
+    for (let k = 0; k < 400; k++) {
+      const x = P.create(0, 30, 0, 0, k > 0 && k % 3 === 0 ? k - 1 : -1);
+      if (k % 7 === 0) P.addTrait(x, T.cruel);
+      const t = P.traits[x]!;
+      for (let pair = 0; pair < 9; pair++) expect(((t >>> (2 * pair)) & 3) === 3).toBe(false);
+    }
+    expect(TRAITS.length).toBeGreaterThan(20);
+  });
+
+  it("remembers wrongs: a grudge lowers an opinion and fades slowly", () => {
+    const P = new People(new Rng(9));
+    const a = P.create(0, 40, 0, 0);
+    const b = P.create(0, 40, 0, 0);
+    const before = P.opinion(a, b, 0);
+    P.remember(a, b, "killedKin", 0);
+    expect(P.opinion(a, b, 0)).toBeLessThan(before - 50);
+    expect(P.opinion(a, b, 30 * 365.25)).toBeLessThan(before - 20);
+    expect(P.grudges(a, 0)).toEqual([b]);
+  });
+
+  it("opens a lane's transfer window periodically", () => {
+    const els = world.habitats.map((h) => h.elements);
+    // Two habitats on clearly different orbits (some share an orbit lane).
+    const j = els.findIndex((e) => Math.abs(e.a / els[0]!.a - 1) > 0.1);
+    const L = new Lanes(els, [[0, j, 1000]]);
+    const syn =
+      (2 * Math.PI) / Math.abs(Math.sqrt(SUN_GM / els[0]!.a ** 3) - Math.sqrt(SUN_GM / els[j]!.a ** 3));
+    let lo = 1;
+    let hi = 0;
+    for (let k = 0; k < 200; k++) {
+      const w = L.window(0, (k / 200) * syn);
+      expect(w).toBeGreaterThanOrEqual(0);
+      expect(w).toBeLessThanOrEqual(1);
+      lo = Math.min(lo, w);
+      hi = Math.max(hi, w);
+    }
+    expect(hi).toBeGreaterThan(0.9);
+    expect(lo).toBeLessThan(0.5);
   });
 });

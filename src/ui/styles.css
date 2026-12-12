@@ -973,7 +973,7 @@ button.link:hover {
 }
 .replay-body {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) 2fr;
+  grid-template-columns: minmax(240px, 1fr) minmax(220px, 1fr) 1.6fr;
   gap: 12px;
 }
 .replay-stats {
@@ -990,4 +990,17 @@ button.link:hover {
 }
 .replay-events li {
   margin-bottom: 2px;
+}
+
+.replay-realm h4 {
+  margin: 0;
+}
+.replay-realm p {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.replay-reigns {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
 }

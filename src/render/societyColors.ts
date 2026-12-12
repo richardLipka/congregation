@@ -244,10 +244,14 @@ export function mapColoring(
  * Colours of a recorded history on the replay day: the selected habitat's polity (or the three largest
  * by habitats) in the categorical slots, other polities grey, unsettled dark.
  */
+/** Habitats that were settled and are empty again (collapse, famine, flight). */
+export const EMPTIED = "#7a3b3b";
+
 export function replayColoring(
   owners: Int32Array,
   names: (polity: number) => string,
   selected: number | null,
+  once?: Uint8Array,
 ): MapColoring {
   const count = new Map<number, number>();
   for (const o of owners) if (o >= 0) count.set(o, (count.get(o) ?? 0) + 1);
@@ -262,6 +266,13 @@ export function replayColoring(
   });
   if (count.size > shown.length)
     legend.push({ label: `Other polities (${count.size - shown.length})`, color: OTHER_SETTLED });
+  let emptied = 0;
+  if (once) for (let i = 0; i < owners.length; i++) if (owners[i]! < 0 && once[i]) emptied++;
+  if (emptied) legend.push({ label: `Emptied (${emptied})`, color: EMPTIED });
   legend.push({ label: "Unsettled", color: UNSETTLED });
-  return { legend, colorOf: (i) => (owners[i]! >= 0 ? (role.get(owners[i]!) ?? OTHER_SETTLED) : UNSETTLED) };
+  return {
+    legend,
+    colorOf: (i) =>
+      owners[i]! >= 0 ? (role.get(owners[i]!) ?? OTHER_SETTLED) : once?.[i] ? EMPTIED : UNSETTLED,
+  };
 }

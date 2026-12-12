@@ -1,0 +1,129 @@
+/**
+ * Tunable rates of the history engine (history-engine-design.md). Rates are per year unless named
+ * otherwise; the engine applies them monthly.
+ */
+export const HIST = {
+  // ---------------------------------------------------------------- habitats (§3, milestone 2)
+  /** Population at the landing, as a share of a cradle's capacity. */
+  cradleShare: 0.25,
+  /** How fast agriculture and industry approach their potentials, times (0.4 + culture). */
+  developRate: 0.03,
+  /** Agricultural output that feeds the whole population. */
+  foodNeed: 0.45,
+  /** Restoration of a habitat's structure, times industry and investment. */
+  restoreRate: 0.02,
+  /** Structural decay of a habitat (a share of its integrity per year), more when poor. */
+  decayRate: 0.004,
+  decayPoor: 0.03,
+  /** Logistic growth (× (0.6 + 0.4·culture)), and the share of an overshoot lost per year. */
+  growthRate: 0.03,
+  overshootLoss: 0.15,
+  savingRate: 0.15,
+  wealthDecay: 0.04,
+  /** Wealth (per head) at which a habitat counts as prosperous. */
+  wealthRef: 2,
+  cultureRate: 0.02,
+  loyaltyRate: 0.15,
+  unrestDecay: 0.2,
+  /** Estimated Δv (m/s) from the capital within which a habitat is easy to rule. */
+  easyRuleDv: 2500,
+  /** Loyalty lost per km/s beyond easy rule. */
+  loyaltyPerKms: 0.12,
+  /** A habitat is abandoned when fewer than this many people are left. */
+  abandonPop: 80,
+  /** Taint of an abandoned habitat (0–1) fades with this half-life (years). */
+  taintHalfLife: 120,
+  /** Years nobody sends settlers to a habitat after it emptied. */
+  shunYears: 25,
+  /** Extra structural decay of a habitat cut off from trade (spare parts, specialists). */
+  decayIsolated: 0.025,
+  /** Trade share of output below which a habitat counts as isolated. */
+  isolatedShare: 0.08,
+
+  // ---------------------------------------------------------------- crises
+  /** Chance per habitat and year that its hydroponics fail (× (1.5 − culture)). */
+  hydroChance: 0.004,
+  /** Chance per habitat and year of a structural failure (× (1 − integrity)). */
+  breachChance: 0.003,
+  /** Chance per year of a great solar storm; its strength (integrity lost at 1 AU) is log-uniform. */
+  stormChance: 0.04,
+  stormMin: 0.02,
+  stormMax: 0.6,
+  /** Chance per polity and year of a financial crash (× trade dependence). */
+  crashChance: 0.01,
+  /** Years a crash lasts (× 0.5–1.5), and the chance it spreads to a partner that depended on it. */
+  crashYears: 6,
+  crashContagion: 0.9,
+  /** Habitats smaller than this cannot keep enough specialists: their structure wears faster. */
+  viablePop: 5000,
+  decaySmall: 0.03,
+  /** Below this integrity life support fails and this share of the people leaves each year. */
+  criticalIntegrity: 0.12,
+  fleeRate: 0.3,
+
+  // ---------------------------------------------------------------- settlement
+  /** A habitat sends colonists once crowded past this share of what it can feed and house… */
+  colonyCrowding: 0.6,
+  /** …and rich enough to fit a ship: wealth per head. */
+  colonyWealth: 0.6,
+  /** Chance per month at full crowding and wealth (× the polity's colony drive). */
+  colonyRate: 0.05,
+  colonistShare: 0.05,
+  colonistMax: 20000,
+  colonistMin: 300,
+  /** Weight of a day against a tonne of propellant when planning a colony voyage. */
+  colonyTimeWeight: 0.25,
+  /** Target appeal falls by half at this estimated Δv (m/s). */
+  colonyDvScale: 2500,
+  /** A colony this far from its capital (estimated Δv, m/s) may declare itself independent. */
+  independenceDv: 3500,
+  independenceChance: 0.25,
+
+  // ---------------------------------------------------------------- trade (lanes and convoys)
+  /** Lanes from each habitat to its cheapest neighbours. */
+  laneDegree: 6,
+  tradeK: 0.2,
+  tradeProfit: 0.3,
+  /** Trade weight halves at this estimated Δv (m/s). */
+  tradeDvScale: 2000,
+  /** Trade of a lane while its transfer window is closed, as a share of an open window's. */
+  windowFloor: 0.25,
+  /** Political factor of trade: same polity, allied or pact, neutral, embargoed. */
+  rhoSame: 1,
+  rhoAllied: 0.85,
+  rhoNeutral: 0.5,
+  rhoEmbargo: 0.08,
+  /** A convoy sails when a lane's cargo backlog (trade units) reaches this. */
+  convoyCargo: 400,
+  merchantTimeWeight: 1,
+
+  // ---------------------------------------------------------------- polities (simple rules)
+  /** A habitat this disloyal and restless may secede, taking disloyal neighbours along. */
+  secedeLoyalty: 0.2,
+  secedeChance: 0.04,
+  /** Small polities (≤ members) beside a much stronger friendly one may join it. */
+  joinMembers: 2,
+  joinChance: 0.01,
+
+  // ---------------------------------------------------------------- people (milestone 3)
+  /** Yearly mortality q(age) = mortA · exp(mortB · (age − 20)), plus mortBase. */
+  mortBase: 0.002,
+  mortA: 0.0008,
+  mortB: 0.085,
+  /** Children per year of a married couple of fertile age. */
+  fertility: 0.14,
+  /** Opinion memories fade with this half-life (years) unless they are grudges. */
+  memoryHalfLife: 12,
+  grudgeHalfLife: 60,
+  /** Years between two dealings of a polity with the same neighbour. */
+  dealYears: 8,
+  /** Softmax temperature of council decisions (× trait modifiers). */
+  temperature: 0.35,
+  /** Monthly growth of a plot (× intrigue) and the chance a spymaster finds one (× intrigue). */
+  plotGrowth: 0.02,
+  plotDiscovery: 0.015,
+  /** A succession with rival claimants splits a polity of at least this many habitats… */
+  civilMinMembers: 4,
+  /** …with this chance (× how divided the court is). */
+  civilChance: 0.35,
+} as const;

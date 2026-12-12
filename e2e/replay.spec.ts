@@ -20,6 +20,8 @@ test("replay of the recorded history: timeline, epochs and ships in flight", asy
     );
   const before = await settled();
   expect(before).toBeGreaterThan(5);
+  // The realm in focus has a ruler with an age, and past reigns appear as time passes.
+  await expect(page.getByTestId("replay-ruler")).toContainText(/, \d+, since year \d+/);
   await page.getByRole("button", { name: "10 yr/s" }).click();
   await expect.poll(settled, { timeout: 20_000 }).toBeGreaterThan(before);
   await page.getByTestId("replay-play").click();

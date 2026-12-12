@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Game } from "../game";
 import { DAYS_PER_YEAR, formatHistoryDate } from "../hist/calendar";
-import { loadReplay } from "../hist/replay";
+import { REIGN_END } from "../hist/record";
+import { loadReplay, type HistoryReplay } from "../hist/replay";
+import { GOV, type Government } from "../sim/society/params";
 import { replayColoring } from "../render/societyColors";
 import { worldCheck } from "../sim/society/society";
 import { useTicker } from "./App";
@@ -58,7 +60,8 @@ export function ReplayPanel({
   const rp = game.replay;
   const version = rp?.version ?? 0;
   const coloring = useMemo(
-    () => (rp ? replayColoring(rp.owners, (p) => rp.index.polities[p]?.name ?? "?", ui.selected) : null),
+    () =>
+      rp ? replayColoring(rp.owners, (p) => rp.index.polities[p]?.name ?? "?", ui.selected, rp.once) : null,
     [rp, version, ui.selected], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const epochs = useMemo(() => rp?.epochs() ?? [], [rp]);
@@ -80,7 +83,9 @@ export function ReplayPanel({
     );
 
   const s = rp.stats();
-  const shipsNow = rp.activeVoyages().length;
+  const active = rp.activeVoyages();
+  const convoysNow = active.filter((v) => rp.voyageKind(v) === 1).length;
+  const shipsNow = active.length;
   const sel = ui.selected;
   const selOwner = sel !== null ? rp.owners[sel]! : -1;
   const founded = sel !== null ? rp.settlement(sel) : null;
@@ -157,7 +162,10 @@ export function ReplayPanel({
               People <b>{fmtPop(s.population)}</b>
             </span>
             <span>
-              Ships in flight <b>{shipsNow}</b>
+              Colony ships <b>{shipsNow - convoysNow}</b>
+            </span>
+            <span>
+              Convoys <b>{convoysNow}</b>
             </span>
           </div>
           <ul className="map-legend">
@@ -191,6 +199,7 @@ export function ReplayPanel({
             </p>
           )}
         </div>
+        <RealmView rp={rp} polity={focusPolity(rp, selOwner)} />
         <ol className="replay-events" data-testid="replay-events">
           {rp.eventsUntilNow(6).map((e, k) => (
             <li key={k}>
@@ -202,6 +211,74 @@ export function ReplayPanel({
           ))}
         </ol>
       </div>
+    </div>
+  );
+}
+
+/** The polity shown in the realm view: the selected habitat's, else the largest. */
+function focusPolity(rp: HistoryReplay, selOwner: number): number {
+  if (selOwner >= 0) return selOwner;
+  let best = -1;
+  let most = 0;
+  for (const [p, n] of rp.holdings())
+    if (n > most) {
+      most = n;
+      best = p;
+    }
+  return best;
+}
+
+const yearOf = (day: number) => Math.floor(day / DAYS_PER_YEAR);
+
+/** A polity on the replay day: government, ruler (traits, age, reign), allies and past rulers. */
+function RealmView({ rp, polity }: { rp: HistoryReplay; polity: number }) {
+  if (polity < 0) return <div className="replay-realm" />;
+  const p = rp.index.polities[polity]!;
+  const held = rp.holdings().get(polity) ?? 0;
+  const reigns = rp.reigns(polity);
+  const now = reigns.length && reigns[reigns.length - 1]!.to < 0 ? reigns[reigns.length - 1]! : null;
+  const ruler = now ? rp.person(now.person) : null;
+  const allies = rp.allies(polity);
+  const title = rp.rulerTitle(polity);
+  return (
+    <div className="replay-realm" data-testid="replay-realm">
+      <h4>{p.name}</h4>
+      <div className="sub">
+        {GOV[p.gov as Government]?.label ?? p.gov} · founded in year {yearOf(p.founded)} · {held} habitat
+        {held === 1 ? "" : "s"}
+      </div>
+      {ruler && now && (
+        <p data-testid="replay-ruler">
+          {title} <b>{ruler.name}</b>, {ruler.age}, since year {yearOf(now.from)}
+          {ruler.traits.length > 0 && <span className="sub"> · {ruler.traits.join(", ")}</span>}
+        </p>
+      )}
+      {allies.length > 0 && (
+        <p className="sub">
+          Allies:{" "}
+          {allies
+            .slice(0, 3)
+            .map((a) => rp.index.polities[a]!.name)
+            .join(", ")}
+          {allies.length > 3 ? ` and ${allies.length - 3} more` : ""}
+        </p>
+      )}
+      {reigns.length > (now ? 1 : 0) && (
+        <ol className="replay-reigns">
+          {reigns
+            .filter((r) => r !== now)
+            .slice(-5)
+            .reverse()
+            .map((r) => (
+              <li key={r.from}>
+                {rp.personName(r.person)}{" "}
+                <span className="sub">
+                  {yearOf(r.from)}–{yearOf(r.to)}, {REIGN_END[r.end]}
+                </span>
+              </li>
+            ))}
+        </ol>
+      )}
     </div>
   );
 }

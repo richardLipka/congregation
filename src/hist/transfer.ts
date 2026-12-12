@@ -34,12 +34,15 @@ export interface PlanRequest {
   propellant: number;
   /** Weight of a day of waiting or flying against a tonne of propellant (tonnes per day). */
   timeWeight: number;
+  /** A quick search (half the departures, four flight times), for routine cargo. */
+  coarse?: boolean;
 }
 
 /** Search grid: departures over at most this many days, flight times as shares of the Hohmann time. */
 const DEP_STEPS = 12;
 const MAX_WINDOW_DAYS = 400;
 const TOF_SHARES = [0.55, 0.65, 0.75, 0.85, 0.95, 1.05, 1.2, 1.4, 1.65, 2];
+const TOF_COARSE = [0.75, 0.95, 1.2, 1.65];
 
 const vecR = (s: StateVector): Vec3 => [s.x, s.y, s.z];
 const vecV = (s: StateVector): Vec3 => [s.vx, s.vy, s.vz];
@@ -70,16 +73,17 @@ export class TransferService {
     const n2 = Math.sqrt(SUN_GM / a2 ** 3);
     const synodic = Math.abs(n1 - n2) > 1e-12 ? (2 * Math.PI) / Math.abs(n1 - n2) / DAY : Infinity;
     const window = Math.min(synodic, MAX_WINDOW_DAYS);
-    const step = Math.max(1, Math.floor(window / DEP_STEPS));
+    const steps = req.coarse ? DEP_STEPS / 2 : DEP_STEPS;
+    const step = Math.max(1, Math.floor(window / steps));
     let best: TransferPlan | null = null;
     let bestScore = Infinity;
-    for (let i = 0; i < DEP_STEPS; i++) {
+    for (let i = 0; i < steps; i++) {
       const depDay = req.earliest + i * step;
       const o = this.eph.stateAt(req.from, tOfDay(depDay, this.historyDays));
       const ro = vecR(o);
       const vo = vecV(o);
       const h = cross(ro, vo);
-      for (const share of TOF_SHARES) {
+      for (const share of req.coarse ? TOF_COARSE : TOF_SHARES) {
         const tofDays = Math.max(5, Math.round(share * hoh));
         const arrDay = depDay + tofDays;
         const t = this.eph.stateAt(req.to, tOfDay(arrDay, this.historyDays));

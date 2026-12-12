@@ -69,7 +69,7 @@ export interface Figure {
   deeds: [number, string][];
 }
 
-const GIVEN = [
+export const GIVEN = [
   "Adrastea",
   "Anselm",
   "Bryony",
@@ -131,7 +131,7 @@ const GIVEN = [
   "Orrin",
   "Prosper",
 ];
-const FAMILY = [
+export const FAMILY = [
   "Marrow",
   "Vance",
   "Quist",

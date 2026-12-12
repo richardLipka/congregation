@@ -624,7 +624,9 @@ export class NavMap {
       const key = `replay|${rp.version}|${ui.selected}`;
       if (key === this.colorKey || !this.markerColors) return;
       this.colorKey = key;
-      this.applyColoring(replayColoring(rp.owners, (p) => rp.index.polities[p]?.name ?? "?", ui.selected));
+      this.applyColoring(
+        replayColoring(rp.owners, (p) => rp.index.polities[p]?.name ?? "?", ui.selected, rp.once),
+      );
       return;
     }
     const src = this.source?.();

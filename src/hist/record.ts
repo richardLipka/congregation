@@ -2,12 +2,12 @@
  * The recorded history: what the engine writes and the game replays (history-engine-design.md §11).
  *
  * Stored as two files in public/history/w{seed}-{count}/: `index.json` (metadata, polities, events,
- * yearly statistics, and a table of the binary sections) and `history.bin` (typed arrays, each section
+ * yearly statistics, and a table of the binary sections) and `history.bin.gz` (gzipped typed arrays, each section
  * aligned to 4 bytes):
  *
  * | Section       | Type | Content                                                                 |
  * |---------------|------|-------------------------------------------------------------------------|
- * | voyage.kind   | u8   | 0 colony ship                                                           |
+ * | voyage.kind   | u8   | 0 colony ship, 1 merchant convoy                                        |
  * | voyage.from   | i32  | habitat of departure                                                    |
  * | voyage.to     | i32  | habitat of arrival                                                      |
  * | voyage.polity | i32  | polity that sent it                                                     |
@@ -18,11 +18,62 @@
  * | voyage.sail   | u8   | sail share of the Δv (0–255)                                            |
  * | owner.log     | i32  | ownership changes: day, habitat, polity (−1: abandoned), in day order   |
  * | pop.year      | u16  | population at the start of each year, n per year: round(8000·log10(1+p)) |
+ * | lane.a, lane.b | i32 | trade lanes: the two habitats                                            |
+ * | lane.year     | u8   | trade along each lane during the year before, lanes per year (encodeLane) |
+ * | person.*      |      | notable people: given and family name (u16 indices into GIVEN, FAMILY),   |
+ * |               |      | born, died (day, −1 alive), fate (u8, FATES), polity, parent, spouse,     |
+ * |               |      | traits (bits of TRAITS), skills (5 × 5 bits), epithet (u8, EPITHETS)      |
+ * | reign         | i32  | reigns: polity, person, first day, last day (−1: reigns on), end (REIGN_END) |
+ * | diplo         | i32  | diplomacy: day, kind (DIPLO), polity a, polity b                          |
  */
 
-export const HISTORY_FORMAT = 1;
+export const HISTORY_FORMAT = 2;
 
-export const VOYAGE_KIND = ["colony"] as const;
+export const VOYAGE_KIND = ["colony", "merchant"] as const;
+
+/** How a reign ended. */
+export const REIGN_END = [
+  "reigns on",
+  "died",
+  "was overthrown",
+  "was assassinated",
+  "lost the realm",
+  "gave up the throne",
+] as const;
+
+/** Kinds of the diplomacy log. */
+export const DIPLO = {
+  alliance: 0,
+  allianceBroken: 1,
+  pact: 2,
+  pactBroken: 3,
+  embargo: 4,
+  embargoLifted: 5,
+  marriage: 6,
+  annexed: 7,
+  joined: 8,
+  freed: 9,
+  secession: 10,
+  civilWar: 11,
+  independence: 12,
+  union: 13,
+} as const;
+export const DIPLO_LABEL = [
+  "alliance",
+  "alliance broken",
+  "trade pact",
+  "trade pact broken",
+  "embargo",
+  "embargo lifted",
+  "marriage",
+  "annexed",
+  "joined",
+  "granted freedom",
+  "secession",
+  "succession split",
+  "independence",
+  "union of crowns",
+];
 export type VoyageKind = (typeof VOYAGE_KIND)[number];
 
 export interface PolityRecord {
@@ -34,9 +85,29 @@ export interface PolityRecord {
   founded: number;
   /** Polity it broke away from, if any. */
   parent: number | null;
+  /** Government (GOVERNMENTS of the society model). */
+  gov: string;
+  /** Day it ended (−1: lasts to the present). */
+  ended: number;
 }
 
-export type HistoryEventKind = "cradle" | "independence" | "milestone";
+export type HistoryEventKind =
+  | "cradle"
+  | "independence"
+  | "milestone"
+  | "abandoned"
+  | "resettled"
+  | "crisis"
+  | "storm"
+  | "crash"
+  | "capital"
+  | "secession"
+  | "succession"
+  | "coup"
+  | "plot"
+  | "diplomacy"
+  | "annexation"
+  | "reign";
 
 export interface HistoryEvent {
   day: number;
@@ -44,16 +115,29 @@ export interface HistoryEvent {
   text: string;
   habitats: number[];
   polities: number[];
+  /** People the event is about (person ids). */
+  people: number[];
 }
 
 export interface YearStats {
   year: number;
+  /** Habitats held now, and settled at least once. */
   settled: number;
+  everSettled: number;
   population: number;
   polities: number;
   /** Voyages launched during the year before, and ships in flight at the start of this year. */
   launched: number;
   inFlight: number;
+  /** Convoys recorded, habitats abandoned, trade and famine deaths during the year before. */
+  convoys: number;
+  abandoned: number;
+  trade: number;
+  famine: number;
+  /** Notable people living, successions and coups during the year before. */
+  people: number;
+  successions: number;
+  coups: number;
 }
 
 type SectionType = "u8" | "u16" | "i32" | "f32";
@@ -94,6 +178,22 @@ export interface HistoryArrays {
   voyageSail: Uint8Array;
   ownerLog: Int32Array;
   popYear: Uint16Array;
+  laneA: Int32Array;
+  laneB: Int32Array;
+  laneYear: Uint8Array;
+  personGiven: Uint16Array;
+  personFamily: Uint16Array;
+  personBorn: Int32Array;
+  personDied: Int32Array;
+  personFate: Uint8Array;
+  personPolity: Int32Array;
+  personParent: Int32Array;
+  personSpouse: Int32Array;
+  personTraits: Int32Array;
+  personSkills: Int32Array;
+  personEpithet: Uint8Array;
+  reign: Int32Array;
+  diplo: Int32Array;
 }
 
 export interface HistoryData {
@@ -113,6 +213,22 @@ const SECTIONS: [keyof HistoryArrays, string, SectionType][] = [
   ["voyageSail", "voyage.sail", "u8"],
   ["ownerLog", "owner.log", "i32"],
   ["popYear", "pop.year", "u16"],
+  ["laneA", "lane.a", "i32"],
+  ["laneB", "lane.b", "i32"],
+  ["laneYear", "lane.year", "u8"],
+  ["personGiven", "person.given", "u16"],
+  ["personFamily", "person.family", "u16"],
+  ["personBorn", "person.born", "i32"],
+  ["personDied", "person.died", "i32"],
+  ["personFate", "person.fate", "u8"],
+  ["personPolity", "person.polity", "i32"],
+  ["personParent", "person.parent", "i32"],
+  ["personSpouse", "person.spouse", "i32"],
+  ["personTraits", "person.traits", "i32"],
+  ["personSkills", "person.skills", "i32"],
+  ["personEpithet", "person.epithet", "u8"],
+  ["reign", "reign", "i32"],
+  ["diplo", "diplo", "i32"],
 ];
 
 const CTOR = { u8: Uint8Array, u16: Uint16Array, i32: Int32Array, f32: Float32Array } as const;
@@ -121,6 +237,11 @@ const CTOR = { u8: Uint8Array, u16: Uint16Array, i32: Int32Array, f32: Float32Ar
 export const encodePop = (p: number): number =>
   Math.min(65535, Math.round(8000 * Math.log10(1 + Math.max(0, p))));
 export const decodePop = (c: number): number => 10 ** (c / 8000) - 1;
+
+/** Yearly trade of a lane ↔ its u8 code (log scale, 0: none). */
+export const encodeLane = (v: number): number =>
+  Math.min(255, Math.round(24 * Math.log10(1 + Math.max(0, v))));
+export const decodeLane = (c: number): number => 10 ** (c / 24) - 1;
 
 /** Pack the arrays into one buffer; returns the section table and the bytes. */
 export function packArrays(arrays: HistoryArrays): { sections: SectionInfo[]; bytes: Uint8Array } {

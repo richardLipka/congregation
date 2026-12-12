@@ -1,8 +1,10 @@
-import type { HistoryIndex } from "./record";
+import { DAYS_PER_YEAR } from "./calendar";
+import type { HistoryArrays, HistoryIndex } from "./record";
 
 /**
  * Health report of a recorded history (history-engine-design.md §12): the numbers to look at after a
- * run, each with the band it is expected to fall in. Milestone 1 checks settlement only.
+ * run, each with the band it is expected to fall in. Settlement pace is left to the economy, so the
+ * bands are broad; they flag a history that stalled, exploded or went quiet.
  */
 export interface HealthCheck {
   name: string;
@@ -12,31 +14,47 @@ export interface HealthCheck {
   unit: string;
 }
 
-export function healthChecks(index: HistoryIndex): HealthCheck[] {
+export function healthChecks(index: HistoryIndex, arrays?: HistoryArrays): HealthCheck[] {
   const s = index.stats;
-  const at = (year: number) => s.find((x) => x.year >= year) ?? s[s.length - 1]!;
   const last = s[s.length - 1]!;
+  const years = Math.max(1, last.year);
   const settleable = index.count * 0.89;
-  const halfYear = s.find((x) => x.settled >= settleable / 2)?.year ?? Infinity;
+  const halfYear = s.find((x) => x.everSettled >= settleable / 2)?.year ?? Infinity;
   const peakFlight = Math.max(...s.map((x) => x.inFlight));
-  return [
-    { name: "Settled at the end", value: last.settled / settleable, band: [0.6, 1], unit: "share" },
-    {
-      name: "Settled after 100 years",
-      value: at(100).settled / settleable,
-      band: [0.02, 0.4],
-      unit: "share",
-    },
-    { name: "Year half the system is settled", value: halfYear, band: [150, 600], unit: "year" },
-    { name: "Polities at the end", value: last.polities, band: [20, 2000], unit: "" },
+  const sum = (k: keyof (typeof s)[number]) => s.reduce((a, x) => a + (x[k] as number), 0);
+  const checks: HealthCheck[] = [
+    { name: "Held at the end", value: last.settled / settleable, band: [0.3, 1], unit: "share" },
+    { name: "Year half the system was reached", value: halfYear, band: [100, 700], unit: "year" },
+    { name: "Polities at the end", value: last.polities, band: [20, 3000], unit: "" },
     { name: "Most ships in flight at once", value: peakFlight, band: [5, 5000], unit: "" },
+    {
+      name: "Habitats abandoned per century",
+      value: (100 * sum("abandoned")) / years,
+      band: [5, 5000],
+      unit: "",
+    },
+    { name: "Convoys recorded per year", value: sum("convoys") / years, band: [20, 600], unit: "" },
+    { name: "Coups per century", value: (100 * sum("coups")) / years, band: [1, 500], unit: "" },
+    { name: "Chronicle events per year", value: index.events.length / years, band: [3, 80], unit: "" },
   ];
+  if (arrays) {
+    const r = arrays.reign;
+    let n = 0;
+    let len = 0;
+    for (let k = 0; k < r.length; k += 5)
+      if (r[k + 3]! >= 0) {
+        n++;
+        len += (r[k + 3]! - r[k + 2]!) / DAYS_PER_YEAR;
+      }
+    checks.push({ name: "Mean reign (years)", value: n ? len / n : 0, band: [6, 35], unit: "" });
+  }
+  return checks;
 }
 
-export function healthReport(index: HistoryIndex): string {
-  const lines = healthChecks(index).map((c) => {
+export function healthReport(index: HistoryIndex, arrays?: HistoryArrays): string {
+  const lines = healthChecks(index, arrays).map((c) => {
     const ok = c.value >= c.band[0] && c.value <= c.band[1];
-    const v = c.unit === "share" ? `${(100 * c.value).toFixed(1)} %` : String(Math.round(c.value));
+    const v = c.unit === "share" ? `${(100 * c.value).toFixed(1)} %` : c.value.toFixed(c.value < 10 ? 1 : 0);
     const band =
       c.unit === "share"
         ? `${(100 * c.band[0]).toFixed(0)}–${(100 * c.band[1]).toFixed(0)} %`

@@ -1,7 +1,10 @@
 import { DAY, SUN_GM } from "../sim/constants";
 import { propagateKepler } from "../sim/ship/universal";
 import type { Vec3 } from "../sim/ship/vec";
+import { FAMILY, GIVEN, HEAD_TITLE } from "../sim/society/chronicle";
+import type { Government } from "../sim/society/params";
 import { DAYS_PER_YEAR, tOfDay, yearOfDay } from "./calendar";
+import { EPITHETS, FATES, TRAITS } from "./people";
 import {
   decodePop,
   historyDir,
@@ -33,10 +36,14 @@ export class HistoryReplay {
   speed = 30;
   /** Owner of each habitat on `ownerDay` (−1: unsettled). */
   readonly owners: Int32Array;
+  /** Habitats settled at least once by `ownerDay` (an empty one that was settled is emptied, not wild). */
+  readonly once: Uint8Array;
   private ownerDay = 0;
   /** Next ownership change to apply (index of the triplet in owner.log). */
   private ptr = 0;
-  private readonly snaps: { day: number; ptr: number; owners: Int32Array }[] = [];
+  private readonly snaps: { day: number; ptr: number; owners: Int32Array; once: Uint8Array }[] = [];
+  /** Reign rows (indices into the reign table) of each polity, in order. */
+  private readonly reignsBy = new Map<number, number[]>();
   /** Bumped when the ownership changes (the map recolours). */
   version = 0;
   /** Voyages ordered by departure, and the longest voyage (days). */
@@ -48,6 +55,8 @@ export class HistoryReplay {
     this.index = data.index;
     const n = data.index.count;
     this.owners = new Int32Array(n).fill(-1);
+    this.once = new Uint8Array(n);
+    const onceWork = new Uint8Array(n);
     // Ownership snapshots every SNAP_DAYS, built by applying the log once.
     const log = data.arrays.ownerLog;
     const work = new Int32Array(n).fill(-1);
@@ -55,9 +64,10 @@ export class HistoryReplay {
     for (let d = 0; d <= this.days; d += SNAP_DAYS) {
       while (p < log.length && log[p]! <= d) {
         work[log[p + 1]!] = log[p + 2]!;
+        if (log[p + 2]! >= 0) onceWork[log[p + 1]!] = 1;
         p += 3;
       }
-      this.snaps.push({ day: d, ptr: p, owners: work.slice() });
+      this.snaps.push({ day: d, ptr: p, owners: work.slice(), once: onceWork.slice() });
     }
     const a = data.arrays;
     const order = Array.from({ length: a.voyageDep.length }, (_, k) => k);
@@ -66,6 +76,12 @@ export class HistoryReplay {
     let maxDur = 1;
     for (let k = 0; k < a.voyageDep.length; k++) maxDur = Math.max(maxDur, a.voyageArr[k]! - a.voyageDep[k]!);
     this.maxDuration = maxDur;
+    const r = a.reign;
+    for (let k = 0; k < r.length; k += 5) {
+      const p = r[k]!;
+      if (!this.reignsBy.has(p)) this.reignsBy.set(p, []);
+      this.reignsBy.get(p)!.push(k);
+    }
     this.seek(0);
   }
 
@@ -99,11 +115,13 @@ export class HistoryReplay {
     if (whole < this.ownerDay) {
       const s = this.snaps[Math.min(Math.floor(whole / SNAP_DAYS), this.snaps.length - 1)]!;
       this.owners.set(s.owners);
+      this.once.set(s.once);
       this.ptr = s.ptr;
       changed = true;
     }
     while (this.ptr < log.length && log[this.ptr]! <= whole) {
       this.owners[log[this.ptr + 1]!] = log[this.ptr + 2]!;
+      if (log[this.ptr + 2]! >= 0) this.once[log[this.ptr + 1]!] = 1;
       this.ptr += 3;
       changed = true;
     }
@@ -142,6 +160,7 @@ export class HistoryReplay {
   }
 
   voyage(v: number): {
+    kind: number;
     from: number;
     to: number;
     polity: number;
@@ -151,6 +170,7 @@ export class HistoryReplay {
   } {
     const a = this.data.arrays;
     return {
+      kind: a.voyageKind[v]!,
       from: a.voyageFrom[v]!,
       to: a.voyageTo[v]!,
       polity: a.voyagePolity[v]!,
@@ -176,6 +196,90 @@ export class HistoryReplay {
     for (let p = 0; p < log.length; p += 3)
       if (log[p + 1] === h) return { day: log[p]!, polity: log[p + 2]! };
     return null;
+  }
+
+  /** Kind of a voyage (VOYAGE_KIND index). */
+  voyageKind(v: number): number {
+    return this.data.arrays.voyageKind[v]!;
+  }
+
+  // ---------------------------------------------------------------- people and polities
+
+  /** A person's name; the epithet only once it was earned (their reign over by the replay day). */
+  personName(x: number, withEpithet = true): string {
+    const a = this.data.arrays;
+    const base = `${GIVEN[a.personGiven[x]!]} ${FAMILY[a.personFamily[x]!]}`;
+    const ep = a.personEpithet[x]!;
+    if (!withEpithet || !ep) return base;
+    const died = a.personDied[x]!;
+    return died >= 0 && died <= this.day ? `${base} ${EPITHETS[ep]}` : base;
+  }
+
+  person(x: number): {
+    name: string;
+    age: number;
+    alive: boolean;
+    fate: string;
+    traits: string[];
+    skills: number[];
+    parent: number;
+    spouse: number;
+  } {
+    const a = this.data.arrays;
+    const died = a.personDied[x]!;
+    const alive = died < 0 || died > this.day;
+    const end = alive ? this.day : died;
+    const skills: number[] = [];
+    for (let k = 0; k < 5; k++) skills.push((a.personSkills[x]! >>> (5 * k)) & 31);
+    return {
+      name: this.personName(x),
+      age: Math.floor((end - a.personBorn[x]!) / DAYS_PER_YEAR),
+      alive,
+      fate: alive ? "" : FATES[a.personFate[x]!]!,
+      traits: TRAITS.filter((_, k) => a.personTraits[x]! & (1 << k)),
+      skills,
+      parent: a.personParent[x]!,
+      spouse: a.personSpouse[x]!,
+    };
+  }
+
+  /** Title of a polity's ruler. */
+  rulerTitle(polity: number): string {
+    return HEAD_TITLE[this.index.polities[polity]!.gov as Government] ?? "Ruler";
+  }
+
+  /** Reigns of a polity up to the replay day: person, first day, last day (−1: reigning then), end. */
+  reigns(polity: number): { person: number; from: number; to: number; end: number }[] {
+    const r = this.data.arrays.reign;
+    const out = [];
+    for (const k of this.reignsBy.get(polity) ?? []) {
+      if (r[k + 2]! > this.day) break;
+      const to = r[k + 3]!;
+      const over = to >= 0 && to <= this.day;
+      out.push({ person: r[k + 1]!, from: r[k + 2]!, to: over ? to : -1, end: over ? r[k + 4]! : 0 });
+    }
+    return out;
+  }
+
+  /** Allies of a polity on the replay day (from the diplomacy log). */
+  allies(polity: number): number[] {
+    const d = this.data.arrays.diplo;
+    const set = new Set<number>();
+    for (let k = 0; k < d.length; k += 4) {
+      if (d[k]! > this.day) break;
+      const kind = d[k + 1]!;
+      const a = d[k + 2]!;
+      const b = d[k + 3]!;
+      if (a !== polity && b !== polity) continue;
+      const o = a === polity ? b : a;
+      if (kind === 0 || kind === 6 || kind === 9) set.add(o);
+      else if (kind === 1 || kind === 4 || kind === 11) set.delete(o);
+    }
+    for (const o of [...set]) {
+      const p = this.index.polities[o]!;
+      if (p.ended >= 0 && p.ended <= this.day) set.delete(o);
+    }
+    return [...set];
   }
 
   /** Habitats per polity on the current day. */
@@ -205,7 +309,14 @@ export class HistoryReplay {
     const out: Epoch[] = [{ day: 0, label: "The landing" }];
     let breakaway = false;
     for (const e of this.index.events) {
-      if (e.kind === "milestone") out.push({ day: e.day, label: e.text });
+      if (e.kind === "milestone" && !e.text.includes("farthest")) out.push({ day: e.day, label: e.text });
+      else if (e.kind === "storm" && e.text.startsWith("The Great Storm"))
+        out.push({ day: e.day, label: "The Great Storm" });
+      else if (e.kind === "crash" && e.polities.length >= 5)
+        out.push({ day: e.day, label: "A depression spreads" });
+      else if (e.kind === "secession" && e.habitats.length >= 8) out.push({ day: e.day, label: e.text });
+      else if (e.kind === "diplomacy" && e.text.startsWith("The crowns are joined"))
+        out.push({ day: e.day, label: "A union of crowns" });
       else if (e.kind === "independence" && !breakaway) {
         breakaway = true;
         out.push({ day: e.day, label: "The first colony breaks away" });
@@ -233,8 +344,16 @@ export async function loadReplay(
   if (!res.ok) return null;
   const index = (await res.json()) as HistoryIndex;
   if (index.check !== check) return null;
-  const bin = await fetch(`${dir}/history.bin`);
+  const bin = await fetch(`${dir}/history.bin.gz`);
   if (!bin.ok) return null;
-  const arrays = unpackArrays(index.sections, await bin.arrayBuffer());
+  const arrays = unpackArrays(index.sections, await gunzip(await bin.arrayBuffer()));
   return new HistoryReplay({ index, arrays });
+}
+
+/** Unpack gzip bytes (unless a server already did, sending them with Content-Encoding: gzip). */
+async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
+  const b = new Uint8Array(buf);
+  if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
+  const stream = new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).arrayBuffer();
 }
