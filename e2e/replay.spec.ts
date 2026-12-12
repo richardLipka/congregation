@@ -32,6 +32,24 @@ test("replay of the recorded history: timeline, epochs and ships in flight", asy
   await page.getByTestId("replay-play").click();
   await page.screenshot({ path: "test-results/replay.png" });
 
+  // The bauble atlas: the bauble expeditions went to most, late in the history.
+  const bauble = await page.evaluate(() => {
+    type Rp = { index: { baubles: { habitat: number; expeditions: number }[] }; seek(d: number): void };
+    const g = (window as unknown as { __congregation: { replay: Rp; store: { set(p: object): void } } })
+      .__congregation;
+    const b = [...g.replay.index.baubles].sort((x, y) => y.expeditions - x.expeditions)[0]!;
+    g.replay.seek(700 * 365.25);
+    g.store.set({ selected: b.habitat });
+    return b.habitat;
+  });
+  expect(bauble).toBeGreaterThanOrEqual(0);
+  await expect(page.getByTestId("replay-bauble")).toContainText("bauble");
+  await expect(page.getByTestId("replay-bauble-map")).toContainText("% sure");
+  // Plague marks stricken habitats on the map.
+  await page.getByTestId("replay-plague").click();
+  await expect(page.getByTestId("replay-plague")).toHaveClass(/on/);
+  await page.getByTestId("replay-plague").click();
+
   // Closing returns to the live game.
   await page.getByTestId("replay-close").click();
   await expect(page.getByTestId("flight-plan")).toBeVisible();

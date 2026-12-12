@@ -3,11 +3,12 @@ import type { HistoryReplay } from "../hist/replay";
 
 const MAX_SHIPS = 4000;
 
-/** Colours of voyage kinds (VOYAGE_KIND): colony ships white, merchant convoys amber, war fleets red. */
+/** Colours of voyage kinds (VOYAGE_KIND): colony ships white, merchant convoys amber, war fleets red, expeditions cyan. */
 export const VOYAGE_COLORS: [number, number, number][] = [
   [1, 1, 1],
   [0.96, 0.73, 0.26],
   [1, 0.3, 0.3],
+  [0.35, 0.9, 0.95],
 ];
 
 /** Ships of a recorded history in flight on the replay day, on their transfer conics. */

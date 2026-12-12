@@ -11,6 +11,7 @@ import {
   unpackArrays,
   type HistoryData,
   type HistoryEvent,
+  type ArtifactRecord,
   type HistoryIndex,
   type WarRecord,
 } from "./record";
@@ -390,6 +391,77 @@ export class HistoryReplay {
     return this.beliefCache;
   }
 
+  // ---------------------------------------------------------------- baubles, finds and plague
+
+  private baubleBy: Map<number, number> | null = null;
+  private openBy: number[][] | null = null;
+  private sickCache: { month: number; set: Set<number> } | null = null;
+
+  /** The bauble at a habitat (index into index.baubles), or −1. */
+  baubleAt(h: number): number {
+    if (!this.baubleBy) this.baubleBy = new Map((this.index.baubles ?? []).map((b, k) => [b.habitat, k]));
+    return this.baubleBy.get(h) ?? -1;
+  }
+
+  /** Openings of a bauble (pairs: start, end), in order. */
+  openingsOf(b: number): number[] {
+    if (!this.openBy) {
+      this.openBy = (this.index.baubles ?? []).map(() => []);
+      const o = this.data.arrays.baubleOpen;
+      for (let k = 0; k < o.length; k += 3) this.openBy[o[k]!]?.push(o[k + 1]!, o[k + 2]!);
+    }
+    return this.openBy[b] ?? [];
+  }
+
+  /** Best confidence of any realm's map of a bauble, per year (0–1). */
+  mapConfidence(b: number): number[] {
+    const nb = this.index.baubles?.length ?? 0;
+    const c = this.data.arrays.baubleConf;
+    const out: number[] = [];
+    if (!nb) return out;
+    for (let y = 0; y * nb + b < c.length; y++) out.push(c[y * nb + b]! / 250);
+    return out;
+  }
+
+  /** Realms holding a map of a bauble on the replay day (living ones). */
+  mapHolders(b: number): number[] {
+    const m = this.data.arrays.mapLog;
+    const day = this.day;
+    const out = new Set<number>();
+    for (let k = 0; k < m.length && m[k]! <= day; k += 5) if (m[k + 4] === b) out.add(m[k + 3]!);
+    return [...out].filter((p) => {
+      const e = this.index.polities[p]!.ended;
+      return e < 0 || e > day;
+    });
+  }
+
+  /** Rare finds made so far, at a bauble (−1: anywhere). */
+  findsUntilNow(b = -1): ArtifactRecord[] {
+    return (this.index.artifacts ?? []).filter((a) => a.day <= this.day && (b < 0 || a.bauble === b));
+  }
+
+  /** Artifacts a polity holds on the replay day. */
+  artifactsOf(polity: number): ArtifactRecord[] {
+    const log = this.data.arrays.artifact;
+    const holder = new Map<number, number>();
+    for (let k = 0; k < log.length && log[k]! <= this.day; k += 3) holder.set(log[k + 1]!, log[k + 2]!);
+    return [...holder].filter(([, p]) => p === polity).map(([a]) => this.index.artifacts[a]!);
+  }
+
+  /** Habitats with an outbreak on the replay day. */
+  sick(): Set<number> {
+    const month = Math.floor(this.day / 30);
+    if (this.sickCache?.month === month) return this.sickCache.set;
+    const log = this.data.arrays.plague;
+    const set = new Set<number>();
+    for (let k = 0; k < log.length && log[k]! <= this.day; k += 5) {
+      if (log[k + 3] === 1) set.add(log[k + 1]!);
+      else set.delete(log[k + 1]!);
+    }
+    this.sickCache = { month, set };
+    return set;
+  }
+
   /** Wars a polity is fighting on the replay day. */
   warsOf(polity: number): WarRecord[] {
     const d = this.day;
@@ -432,6 +504,12 @@ export class HistoryReplay {
   /** Moments to jump to: the landing, events of note and every century. */
   epochs(): Epoch[] {
     const out: Epoch[] = [{ day: 0, label: "The landing" }];
+    // The deadliest plagues.
+    for (const s of [...(this.index.strains ?? [])]
+      .filter((s) => s.deaths > 1e5)
+      .sort((a, b) => b.deaths - a.deaths)
+      .slice(0, 6))
+      out.push({ day: s.day, label: `${s.name.charAt(0).toUpperCase()}${s.name.slice(1)} breaks out` });
     let breakaway = false;
     for (const e of this.index.events) {
       if (e.kind === "milestone" && !e.text.includes("farthest")) out.push({ day: e.day, label: e.text });

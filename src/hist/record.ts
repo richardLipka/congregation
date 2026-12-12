@@ -28,11 +28,17 @@
  * | battle        | i32  | battles: day, habitat, war, attacker, defender, ships of each, losses of   |
  * |               |      | each, admiral of each, winner (0 attacker, 1 defender): 12 per battle     |
  * | radio         | i32  | transmitters: day, polity, 1 gained or 0 lost (capitals that hear radio)  |
+ * | bauble.open   | i32  | openings of bauble fields: bauble, first day, day it closed                |
+ * | bauble.conf   | u8   | best confidence of any living realm's map of each bauble, per year (×250)  |
+ * | plague        | i32  | outbreaks: day, habitat, strain, 1 began or 0 ended, deaths (ended)        |
+ * | artifact      | i32  | artifacts changing hands: day, artifact, polity (−1: lost)                 |
+ * | map.log       | i32  | pattern maps: day, kind (MAP_LOG), from polity, to polity, bauble          |
+ * | blight        | i32  | blights: day, habitat, day it ends                                         |
  */
 
-export const HISTORY_FORMAT = 4;
+export const HISTORY_FORMAT = 5;
 
-export const VOYAGE_KIND = ["colony", "merchant", "fleet"] as const;
+export const VOYAGE_KIND = ["colony", "merchant", "fleet", "expedition"] as const;
 
 /** How a reign ended. */
 export const REIGN_END = [
@@ -121,7 +127,11 @@ export type HistoryEventKind =
   | "battle"
   | "siege"
   | "peace"
-  | "rumour";
+  | "rumour"
+  | "bauble"
+  | "find"
+  | "plague"
+  | "blight";
 
 export interface HistoryEvent {
   day: number;
@@ -156,6 +166,45 @@ export interface YearStats {
   wars: number;
   battles: number;
   conquests: number;
+  /** Expedition hauls landed, people killed by plague, habitats with an outbreak, baubles mapped. */
+  hauls: number;
+  plagueDeaths: number;
+  sick: number;
+  mapped: number;
+}
+
+/** A bauble, as recorded in index.json (its hidden schedule is not; its openings are, in bauble.open). */
+export interface BaubleRecord {
+  habitat: number;
+  layers: number;
+  /** Share of days its field is open. */
+  openFrac: number;
+  /** Day it was first mapped (−1: never), expeditions sent to it, days mined. */
+  mappedDay: number;
+  expeditions: number;
+  mined: number;
+}
+
+export interface ArtifactRecord {
+  id: number;
+  name: string;
+  kind: string;
+  bauble: number;
+  day: number;
+  /** The other bone of a pair (−1: none). */
+  pair: number;
+}
+
+export interface StrainRecord {
+  id: number;
+  name: string;
+  bauble: number;
+  origin: number;
+  parent: number;
+  day: number;
+  deaths: number;
+  habitats: number;
+  lethality: number;
 }
 
 /** A war, as recorded in index.json. */
@@ -202,6 +251,9 @@ export interface HistoryIndex {
   historyDays: number;
   polities: PolityRecord[];
   wars: WarRecord[];
+  baubles: BaubleRecord[];
+  artifacts: ArtifactRecord[];
+  strains: StrainRecord[];
   events: HistoryEvent[];
   stats: YearStats[];
   sections: SectionInfo[];
@@ -239,6 +291,12 @@ export interface HistoryArrays {
   diplo: Int32Array;
   battle: Int32Array;
   radio: Int32Array;
+  baubleOpen: Int32Array;
+  baubleConf: Uint8Array;
+  plague: Int32Array;
+  artifact: Int32Array;
+  mapLog: Int32Array;
+  blight: Int32Array;
 }
 
 export interface HistoryData {
@@ -276,6 +334,12 @@ const SECTIONS: [keyof HistoryArrays, string, SectionType][] = [
   ["diplo", "diplo", "i32"],
   ["battle", "battle", "i32"],
   ["radio", "radio", "i32"],
+  ["baubleOpen", "bauble.open", "i32"],
+  ["baubleConf", "bauble.conf", "u8"],
+  ["plague", "plague", "i32"],
+  ["artifact", "artifact", "i32"],
+  ["mapLog", "map.log", "i32"],
+  ["blight", "blight", "i32"],
 ];
 
 const CTOR = { u8: Uint8Array, u16: Uint16Array, i32: Int32Array, f32: Float32Array } as const;

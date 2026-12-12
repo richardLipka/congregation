@@ -622,10 +622,12 @@ export class NavMap {
   private updateMarkerColors(ui: UiState, rp: HistoryReplay | null): void {
     if (rp) {
       const view = ui.replayView;
-      const key = `replay|${rp.version}|${ui.selected}|${view}|${view !== null ? Math.floor(rp.day / 30) : ""}`;
+      const plague = ui.replayPlague;
+      const monthly = view !== null || plague ? Math.floor(rp.day / 30) : "";
+      const key = `replay|${rp.version}|${ui.selected}|${view}|${plague}|${monthly}`;
       if (key === this.colorKey || !this.markerColors) return;
       this.colorKey = key;
-      this.applyColoring(replayMapColoring(rp, ui.selected, view));
+      this.applyColoring(replayMapColoring(rp, ui.selected, view, plague));
       return;
     }
     const src = this.source?.();

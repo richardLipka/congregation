@@ -41,6 +41,8 @@ export interface UiState {
   replayOpen: boolean;
   /** Polity whose view the replay map shows (what it believed), or null for the truth. */
   replayView: number | null;
+  /** The replay map marks habitats with an outbreak of plague. */
+  replayPlague: boolean;
   fps: number;
 }
 
@@ -84,6 +86,7 @@ export function createUiStore(): Store<UiState> {
     historySource: "loading",
     replayOpen: false,
     replayView: null,
+    replayPlague: false,
     fps: 0,
   });
 }

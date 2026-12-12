@@ -7,6 +7,9 @@
 // The engine is TypeScript; Vite's SSR loader runs it under Node without a build step.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
+
+const fmtN = (n) =>
+  n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)} k` : `${n}`;
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
@@ -51,6 +54,7 @@ try {
           `pop ${(s.population / 1e6).toFixed(1)} M · trade ${s.trade.toExponential(1)} · ${s.convoys} convoys · ` +
           `${s.abandoned} abandoned · ${s.people} people · ${s.successions} succ · ${s.coups} coups · ` +
           `${s.wars} wars · ${s.battles} battles · ${s.conquests} taken · ` +
+          `${s.hauls} hauls · ${s.sick} sick · ${s.mapped} mapped · ${fmtN(s.plagueDeaths)} plague dead · ` +
           `${s.inFlight} ships in flight · ${(engine.day / Math.max(sec, 1e-3)).toFixed(0)} days/s · ` +
           `plans ${engine.counters.plans} (${(engine.counters.planMs / 1000).toFixed(0)} s)`,
       );

@@ -36,6 +36,8 @@ export interface PlanRequest {
   timeWeight: number;
   /** A quick search (half the departures, four flight times), for routine cargo. */
   coarse?: boolean;
+  /** Latest arrival (history day): an expedition must be there before its bauble opens. */
+  latestArrival?: number;
 }
 
 /** Search grid: departures over at most this many days, flight times as shares of the Hohmann time. */
@@ -86,6 +88,7 @@ export class TransferService {
       for (const share of req.coarse ? TOF_COARSE : TOF_SHARES) {
         const tofDays = Math.max(5, Math.round(share * hoh));
         const arrDay = depDay + tofDays;
+        if (req.latestArrival !== undefined && arrDay > req.latestArrival) continue;
         const t = this.eph.stateAt(req.to, tOfDay(arrDay, this.historyDays));
         const rt = vecR(t);
         const l = solveLambert(ro, rt, tofDays * DAY, SUN_GM, h);

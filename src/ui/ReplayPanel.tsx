@@ -60,10 +60,11 @@ export function ReplayPanel({
   const rp = game.replay;
   const version = rp?.version ?? 0;
   const view = ui.replayView;
-  const month = view !== null && rp ? Math.floor(rp.day / 30) : 0;
+  const plague = ui.replayPlague;
+  const month = (view !== null || plague) && rp ? Math.floor(rp.day / 30) : 0;
   const coloring = useMemo(
-    () => (rp ? replayMapColoring(rp, ui.selected, view) : null),
-    [rp, version, ui.selected, view, month], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (rp ? replayMapColoring(rp, ui.selected, view, plague) : null),
+    [rp, version, ui.selected, view, plague, month], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const epochs = useMemo(() => rp?.epochs() ?? [], [rp]);
   const close = () => game.store.set({ replayOpen: false, replayView: null });
@@ -174,6 +175,16 @@ export function ReplayPanel({
             <span>
               Wars <b>{rp.warsNow()}</b>
             </span>
+            <span>
+              <button
+                className={plague ? "toggle on" : "toggle"}
+                onClick={() => game.store.set({ replayPlague: !plague })}
+                title="Mark habitats with an outbreak of plague"
+                data-testid="replay-plague"
+              >
+                Plague {rp.sick().size}
+              </button>
+            </span>
           </div>
           {view !== null && (
             <p className="sub" data-testid="replay-view">
@@ -188,7 +199,10 @@ export function ReplayPanel({
               </li>
             ))}
           </ul>
-          {sel !== null && (
+          {sel !== null && rp.baubleAt(sel) >= 0 && (
+            <BaubleView rp={rp} b={rp.baubleAt(sel)} name={game.world.habitats[sel]!.name} />
+          )}
+          {sel !== null && rp.baubleAt(sel) < 0 && (
             <p data-testid="replay-habitat">
               <button className="link" onClick={() => onFocus(sel)}>
                 {game.world.habitats[sel]!.name}
@@ -267,6 +281,7 @@ function RealmView({
   const ruler = now ? rp.person(now.person) : null;
   const allies = rp.allies(polity);
   const wars = rp.warsOf(polity);
+  const relics = rp.artifactsOf(polity);
   const title = rp.rulerTitle(polity);
   return (
     <div className="replay-realm" data-testid="replay-realm">
@@ -306,6 +321,16 @@ function RealmView({
           })}
         </p>
       )}
+      {relics.length > 0 && (
+        <p className="sub" data-testid="replay-artifacts">
+          Holds{" "}
+          {relics
+            .slice(0, 3)
+            .map((a) => a.name)
+            .join(", ")}
+          {relics.length > 3 ? ` and ${relics.length - 3} more` : ""}
+        </p>
+      )}
       {allies.length > 0 && (
         <p className="sub">
           Allies:{" "}
@@ -331,6 +356,97 @@ function RealmView({
               </li>
             ))}
         </ol>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The bauble atlas for one bauble: whether its field is open, its openings around the replay day, how
+ * well it has been mapped over the centuries (the best map of any realm), who holds maps, and its finds.
+ */
+function BaubleView({ rp, b, name }: { rp: HistoryReplay; b: number; name: string }) {
+  const rec = rp.index.baubles[b]!;
+  const day = rp.day;
+  const open = rp.openingsOf(b);
+  let last = -1;
+  let next = -1;
+  let isOpen = false;
+  let seen = 0;
+  for (let k = 0; k < open.length; k += 2) {
+    if (open[k]! <= day) {
+      last = k;
+      seen++;
+      if (open[k + 1]! > day) isOpen = true;
+    } else if (next < 0) next = k;
+  }
+  const conf = rp.mapConfidence(b);
+  const year = Math.max(0, Math.min(conf.length - 1, Math.floor(day / DAYS_PER_YEAR)));
+  const holders = rp.mapHolders(b);
+  const finds = rp.findsUntilNow(b);
+  // Timeline: openings within 40 years either side; the best map's confidence over the whole history.
+  const W = 260;
+  const span = 40 * DAYS_PER_YEAR;
+  const x = (d: number) => ((d - (day - span)) / (2 * span)) * W;
+  const ticks: number[] = [];
+  for (let k = 0; k < open.length; k += 2)
+    if (open[k + 1]! >= day - span && open[k]! <= day + span) ticks.push(k);
+  const cx = (y: number) => (y / Math.max(1, conf.length - 1)) * W;
+  const path = conf.map((c, y) => `${y ? "L" : "M"}${cx(y).toFixed(1)},${(22 - 20 * c).toFixed(1)}`).join("");
+  return (
+    <div className="replay-bauble" data-testid="replay-bauble">
+      <p>
+        <b>{name}</b> · bauble, {rec.layers} layer{rec.layers === 1 ? "" : "s"} ·{" "}
+        {isOpen ? (
+          <b className="open">open now</b>
+        ) : last >= 0 ? (
+          `closed; last opened in year ${Math.floor(open[last]! / DAYS_PER_YEAR)} for ${open[last + 1]! - open[last]!} days`
+        ) : (
+          "never seen open"
+        )}
+      </p>
+      <svg width={W} height={14} className="bauble-openings" aria-label="Openings within 40 years">
+        <line x1={0} x2={W} y1={7} y2={7} className="axis" />
+        {ticks.map((k) => (
+          <rect
+            key={k}
+            x={x(open[k]!)}
+            y={1}
+            width={Math.max(1.5, x(open[k + 1]!) - x(open[k]!))}
+            height={12}
+            className={open[k]! <= day ? "past" : "future"}
+          />
+        ))}
+        <line x1={W / 2} x2={W / 2} y1={0} y2={14} className="now" />
+      </svg>
+      <p className="sub">
+        Openings 40 years either side (faint: still to come) · {seen} so far
+        {next >= 0 ? `, next in year ${Math.floor(open[next]! / DAYS_PER_YEAR)}` : ""}
+      </p>
+      <svg width={W} height={24} className="bauble-conf" aria-label="Best map of it over the history">
+        <path d={path} />
+        <line x1={cx(year)} x2={cx(year)} y1={0} y2={24} className="now" />
+      </svg>
+      <p className="sub" data-testid="replay-bauble-map">
+        Best map: {Math.round(100 * (conf[year] ?? 0))} % sure
+        {rec.mappedDay >= 0 && rec.mappedDay <= day
+          ? ` · mapped in year ${Math.floor(rec.mappedDay / DAYS_PER_YEAR)}`
+          : ""}
+        {holders.length > 0 &&
+          ` · maps held by the ${holders
+            .slice(0, 2)
+            .map((p) => rp.index.polities[p]!.name)
+            .join(" and the ")}${holders.length > 2 ? ` and ${holders.length - 2} more` : ""}`}
+      </p>
+      {finds.length > 0 && (
+        <p className="sub">
+          Found here:{" "}
+          {finds
+            .slice(-3)
+            .map((a) => a.name)
+            .join(", ")}
+          {finds.length > 3 ? ` and ${finds.length - 3} more` : ""}
+        </p>
       )}
     </div>
   );

@@ -14,6 +14,15 @@ export interface HealthCheck {
   unit: string;
 }
 
+/** People who lived in the history, roughly: the most at once plus those who died of plague. */
+function peopleEver(index: HistoryIndex): number {
+  let peak = 0;
+  for (const y of index.stats) peak = Math.max(peak, y.population ?? 0);
+  let dead = 0;
+  for (const y of index.stats) dead += y.plagueDeaths ?? 0;
+  return peak + dead;
+}
+
 export function healthChecks(index: HistoryIndex, arrays?: HistoryArrays): HealthCheck[] {
   const s = index.stats;
   const last = s[s.length - 1]!;
@@ -36,6 +45,44 @@ export function healthChecks(index: HistoryIndex, arrays?: HistoryArrays): Healt
     { name: "Convoys recorded per year", value: sum("convoys") / years, band: [20, 600], unit: "" },
     { name: "Coups per century", value: (100 * sum("coups")) / years, band: [1, 500], unit: "" },
     { name: "Chronicle events per year", value: index.events.length / years, band: [3, 80], unit: "" },
+    {
+      name: "Baubles mapped at the end",
+      value: (100 * index.baubles.filter((b) => b.mappedDay >= 0).length) / Math.max(1, index.baubles.length),
+      band: [5, 90],
+      unit: "%",
+    },
+    {
+      name: "Year the first bauble was mapped",
+      value:
+        Math.min(...index.baubles.filter((b) => b.mappedDay >= 0).map((b) => b.mappedDay), Infinity) /
+        DAYS_PER_YEAR,
+      band: [10, 500],
+      unit: "",
+    },
+    {
+      name: "Expedition hauls per century",
+      value: (100 * sum("hauls")) / years,
+      band: [20, 20000],
+      unit: "",
+    },
+    {
+      name: "Rare finds per century",
+      value: (100 * index.artifacts.length) / years,
+      band: [3, 2000],
+      unit: "",
+    },
+    {
+      name: "Plague outbreaks per century",
+      value: (100 * index.strains.filter((s) => s.parent < 0).length) / years,
+      band: [1, 200],
+      unit: "",
+    },
+    {
+      name: "Plague deaths (share of all people ever)",
+      value: (100 * sum("plagueDeaths")) / Math.max(1, peopleEver(index)),
+      band: [0.1, 30],
+      unit: "%",
+    },
     { name: "Wars per century", value: (100 * index.wars.length) / years, band: [20, 600], unit: "" },
     {
       name: "Wars begun on stale or false news per century",

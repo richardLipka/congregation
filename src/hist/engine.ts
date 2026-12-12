@@ -28,6 +28,16 @@ import {
 } from "./record";
 import { TransferService } from "./transfer";
 import { hear, shipDays, type Intel } from "./news";
+import {
+  Baubles,
+  baubleDay,
+  baubleYear,
+  captureMaps,
+  expeditionArrives,
+  expeditionHome,
+  type PatternMap,
+} from "./baubles";
+import { Plagues, plagueMonth, shipArrives } from "./plague";
 import { declareWar, fleetArrives, siegeMonth, warMonth, type Fleet, type War } from "./war";
 
 /**
@@ -109,12 +119,19 @@ export interface Polity {
   navyLogMonth: number;
   /** Its capital keeps long-range transmitters. */
   radio: boolean;
+  /** Pattern maps of baubles it has watched, bought, stolen or captured (baubles.ts). */
+  maps: Map<number, PatternMap>;
+  /** Day its court last planned an expedition. */
+  expeditionDay: number;
+  /** Day a quarantine of its stricken habitats ends. */
+  quarantineUntil: number;
   /** Day its last war ended, and the day its court last planted a rumour. */
   peaceDay: number;
   rumourDay: number;
 }
 
-type EngineEvent = { kind: "arrive"; voyage: number };
+type EngineEvent =
+  { kind: "arrive"; voyage: number } | { kind: "expeditionHome"; expedition: number; share: number };
 
 interface VoyageLog {
   kind: number[];
@@ -175,6 +192,11 @@ export class HistoryEngine {
   readonly lanes: Lanes;
   /** Days news takes along each lane (a merchant's voyage). */
   readonly laneDays: Float32Array;
+  /** Baubles, expeditions and finds; plagues; blighted habitats (day the blight ends) and the blight log. */
+  readonly baubles: Baubles;
+  readonly plagues = new Plagues();
+  readonly blightUntil: Int32Array;
+  readonly blightLog: number[] = [];
   /** Radio log: day, polity, 1 (gained transmitters) or 0 (lost them). */
   readonly radioLog: number[] = [];
   /** Ships kept per habitat across the system (what realms assume of one another without news). */
@@ -241,6 +263,14 @@ export class HistoryEngine {
     conquests: 0,
     surprises: 0,
     fleetPlans: 0,
+    eruptions: 0,
+    trapped: 0,
+    wasted: 0,
+    hauls: 0,
+    finds: 0,
+    wakings: 0,
+    blights: 0,
+    expeditionPlans: 0,
   };
   /** Living people (ids), kept by council.ts. */
   readonly living: number[] = [];
@@ -259,6 +289,8 @@ export class HistoryEngine {
       coups: 0,
       battles: 0,
       conquests: 0,
+      hauls: 0,
+      plagueDeaths: 0,
     };
   }
   private inFlight = 0;
@@ -340,6 +372,8 @@ export class HistoryEngine {
     this.laneRetry = new Int32Array(this.lanes.count);
     this.laneYear = new Float64Array(this.lanes.count);
     this.transfers = new TransferService(eph, this.days);
+    this.blightUntil = new Int32Array(n).fill(NONE);
+    this.baubles = new Baubles(this, this.config.seed);
     this.landCradles();
     this.recordYear(0);
   }
@@ -359,7 +393,11 @@ export class HistoryEngine {
   step(): void {
     const d = this.day;
     for (let e = this.queue.popDue(d); e; e = this.queue.popDue(d)) this.handle(e);
-    for (let i = d % MONTH_DAYS; i < this.n; i += MONTH_DAYS) this.habitatMonth(i);
+    baubleDay(this);
+    for (let i = d % MONTH_DAYS; i < this.n; i += MONTH_DAYS) {
+      this.habitatMonth(i);
+      if (this.plagues.active.has(i)) plagueMonth(this, i);
+    }
     for (let p = d % MONTH_DAYS; p < this.polities.length; p += MONTH_DAYS)
       if (this.polities[p]!.ended < 0) council(this, this.polities[p]!);
     for (let w = d % MONTH_DAYS; w < this.wars.length; w += MONTH_DAYS) warMonth(this, this.wars[w]!);
@@ -481,6 +519,9 @@ export class HistoryEngine {
       navyLogMonth: -1,
       radio: false,
       peaceDay: -1e9,
+      maps: new Map(),
+      expeditionDay: -1e9,
+      quarantineUntil: -1,
       rumourDay: -1e9,
     };
     this.polities.push(p);
@@ -530,6 +571,7 @@ export class HistoryEngine {
   endPolity(p: Polity): void {
     if (p.ended >= 0) return;
     p.ended = this.day;
+    captureMaps(this, p);
     for (const q of [...p.allies, ...p.pacts, ...p.embargo]) {
       const o = this.polities[q]!;
       o.allies.delete(p.id);
@@ -739,7 +781,7 @@ export class HistoryEngine {
     this.outbound[from] = this.outbound[from]! + 1;
   }
 
-  private plan(from: number, to: number, timeWeight: number, coarse = false) {
+  private plan(from: number, to: number, timeWeight: number, coarse = false, latestArrival?: number) {
     const spec = this.spec;
     const t0 = performance.now();
     const plan = this.transfers.plan(
@@ -752,6 +794,7 @@ export class HistoryEngine {
         propellant: spec.propellantCapacity,
         timeWeight,
         coarse,
+        latestArrival,
       },
       this.a[from]!,
       this.a[to]!,
@@ -787,6 +830,10 @@ export class HistoryEngine {
   }
 
   private handle(e: EngineEvent): void {
+    if (e.kind === "expeditionHome") {
+      expeditionHome(this, e.expedition, e.share);
+      return;
+    }
     const v = this.voyages;
     const k = e.voyage;
     this.inFlight--;
@@ -794,6 +841,11 @@ export class HistoryEngine {
       fleetArrives(this, v.load[k]!);
       return;
     }
+    if (v.kind[k] === 3) {
+      expeditionArrives(this, v.load[k]!);
+      return;
+    }
+    shipArrives(this, v.from[k]!, v.to[k]!);
     if (v.kind[k] !== 0) return;
     const from = v.from[k]!;
     const to = v.to[k]!;
@@ -885,6 +937,16 @@ export class HistoryEngine {
     const f = this.ag[i]! / P.foodNeed;
     const hungry = f + fi < 1 ? 1.6 : 1;
     this.ag[i] = this.ag[i]! + E * g.wa * hungry * (this.potAg[i]! - this.ag[i]!);
+    // A blight ruins the farms, and may spread to trade partners.
+    if (this.blightUntil[i]! > day) {
+      this.ag[i] = this.ag[i]! * 0.7;
+      const L = this.lanes;
+      for (let s = L.start[i]!; s < L.start[i + 1]!; s++) {
+        const j = L.other(L.list[s]!, i);
+        if (this.owner[j]! >= 0 && this.blightUntil[j]! < day && r.next() < HIST.blightSpread)
+          this.blight(j, this.blightUntil[i]!);
+      }
+    }
     this.ind[i] = this.ind[i]! + E * g.wi * (this.potIn[i]! - this.ind[i]!);
     // 2. Structure: restored by industry and wealth, worn by age, poverty and neglect.
     const build = p.buildUntil > day ? 2 : 1;
@@ -1008,8 +1070,8 @@ export class HistoryEngine {
       return;
     }
 
-    // 10. Trade along the habitat's lanes (none while besieged).
-    if (this.besieged[i]! < 0) this.trade(i, dt);
+    // 10. Trade along the habitat's lanes (none while besieged or quarantined).
+    if (this.besieged[i]! < 0 && !this.quarantined(i)) this.trade(i, dt);
   }
 
   private trade(i: number, dt: number): void {
@@ -1020,7 +1082,7 @@ export class HistoryEngine {
       const k = L.ownList[s]!;
       const j = L.b[k]!;
       const pj = this.owner[j]!;
-      if (pj === NONE || this.besieged[j]! >= 0) continue;
+      if (pj === NONE || this.besieged[j]! >= 0 || this.quarantined(j)) continue;
       const Yi = this.pop[i]! * this.yieldOf(i);
       const Yj = this.pop[j]! * this.yieldOf(j);
       if (Yi <= 0 || Yj <= 0) continue;
@@ -1142,6 +1204,46 @@ export class HistoryEngine {
     return this.pos;
   }
 
+  /** A stricken habitat of a realm under quarantine (it does not trade). */
+  quarantined(i: number): boolean {
+    const o = this.owner[i]!;
+    return o >= 0 && this.polities[o]!.quarantineUntil > this.day && this.plagues.active.has(i);
+  }
+
+  /** A blight falls on a habitat's farms until a day. */
+  blight(h: number, until: number): void {
+    if (this.blightUntil[h]! < this.day) {
+      this.counters.blights++;
+      this.blightLog.push(this.day, h, until);
+    }
+    this.blightUntil[h] = Math.max(this.blightUntil[h]!, until);
+  }
+
+  /** Days a ship takes between two habitats. */
+  shipDaysBetween(i: number, j: number): number {
+    return shipDays(this, i, j);
+  }
+
+  /** An expedition sails to arrive by a day; returns its arrival day, or null if no transfer does. */
+  sendExpedition(from: number, to: number, polity: number, latest: number, id: number): number | null {
+    if (latest <= this.day + 5) return null;
+    this.counters.expeditionPlans++;
+    const plan = this.plan(from, to, HIST.expeditionTimeWeight, true, latest);
+    if (!plan) return null;
+    this.addVoyage(3, from, to, polity, plan, id);
+    return plan.arrDay;
+  }
+
+  /** An expedition's haul lands at home on a day. */
+  expeditionReturns(day: number, id: number, share: number): void {
+    this.queue.push(Math.max(day, this.day + 1), { kind: "expeditionHome", expedition: id, share });
+  }
+
+  /** People killed by plague this year. */
+  noteDeaths(n: number): void {
+    this.year.plagueDeaths += n;
+  }
+
   /** Semi-major axis of a habitat's orbit (m). */
   semiMajor(i: number): number {
     return this.a[i]!;
@@ -1153,6 +1255,7 @@ export class HistoryEngine {
   }
 
   private newYear(): void {
+    baubleYear(this);
     // What realms assume of a navy they have no news of: the system's ships per habitat.
     {
       let ships = 0;
@@ -1209,7 +1312,7 @@ export class HistoryEngine {
     this.events.push({ day: this.day, kind, text, habitats, polities, people: people.filter((x) => x >= 0) });
   }
 
-  noteYear(key: "successions" | "coups" | "battles" | "conquests"): void {
+  noteYear(key: "successions" | "coups" | "battles" | "conquests" | "hauls"): void {
     this.year[key]++;
   }
 
@@ -1245,11 +1348,16 @@ export class HistoryEngine {
       wars: this.wars.filter((w) => w.end < 0).length,
       battles: this.year.battles,
       conquests: this.year.conquests,
+      hauls: this.year.hauls,
+      plagueDeaths: Math.round(this.year.plagueDeaths),
+      sick: this.plagues.active.size,
+      mapped: this.baubles ? this.baubles.mappedDay.filter((d) => d >= 0).length : 0,
     });
     this.year = this.blankYear();
   }
 
   output(): { index: HistoryIndex; bytes: Uint8Array } {
+    const B = this.baubles;
     const v = this.voyages;
     const join = (
       rows: Uint8Array[] | Uint16Array[],
@@ -1291,6 +1399,12 @@ export class HistoryEngine {
       diplo: Int32Array.from(this.diplo),
       battle: Int32Array.from(this.battles),
       radio: Int32Array.from(this.radioLog),
+      baubleOpen: Int32Array.from(B.openings),
+      baubleConf: join(B.confYears, B.count, Uint8Array) as Uint8Array,
+      plague: Int32Array.from(this.plagues.log),
+      artifact: Int32Array.from(B.artifactLog),
+      mapLog: Int32Array.from(B.mapLog),
+      blight: Int32Array.from(this.blightLog),
     });
     const wars: WarRecord[] = this.wars.map((w) => ({
       id: w.id,
@@ -1327,6 +1441,33 @@ export class HistoryEngine {
       historyDays: this.days,
       polities,
       wars,
+      baubles: Array.from(B.hab, (h, b) => ({
+        habitat: h,
+        layers: B.layers[b]!.length,
+        openFrac: Math.round(B.openFrac[b]! * 1e5) / 1e5,
+        mappedDay: B.mappedDay[b]!,
+        expeditions: B.expeditionsTo[b]!,
+        mined: B.mined[b]!,
+      })),
+      artifacts: B.artifacts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+        bauble: a.bauble,
+        day: a.day,
+        pair: a.pair,
+      })),
+      strains: this.plagues.strains.map((s) => ({
+        id: s.id,
+        name: s.name,
+        bauble: s.bauble,
+        origin: s.origin,
+        parent: s.parent,
+        day: s.day,
+        deaths: Math.round(s.deaths),
+        habitats: s.habitats,
+        lethality: Math.round(s.lethality * 1e4) / 1e4,
+      })),
       events: this.events,
       stats: this.stats,
       sections,

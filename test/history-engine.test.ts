@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HISTORY_DAYS, dayOfT, formatHistoryDate, tOfDay, yearOfDay } from "../src/hist/calendar";
+import { guess, predictNext, type PatternMap } from "../src/hist/baubles";
 import { HistoryEngine } from "../src/hist/engine";
 import { EventQueue } from "../src/hist/queue";
 import { decodePop, encodePop, unpackArrays } from "../src/hist/record";
@@ -156,6 +157,30 @@ describe("history engine", () => {
     }
   });
 
+  it("records bauble openings in order, and plagues that start where miners come home", () => {
+    const o = arrays.baubleOpen;
+    expect(o.length).toBeGreaterThan(0);
+    const last = new Map<number, number>();
+    for (let k = 0; k < o.length; k += 3) {
+      const [b, start, end] = [o[k]!, o[k + 1]!, o[k + 2]!];
+      expect(b).toBeLessThan(index.baubles.length);
+      expect(end).toBeGreaterThan(start);
+      expect(start).toBeGreaterThanOrEqual(last.get(b) ?? -Infinity);
+      last.set(b, end);
+    }
+    // Every first strain of a plague broke out at a habitat that had sent an expedition.
+    const sent = new Set<number>();
+    for (let v = 0; v < arrays.voyageKind.length; v++)
+      if (arrays.voyageKind[v] === 3) sent.add(arrays.voyageFrom[v]!);
+    for (const s of index.strains) if (s.parent < 0) expect(sent.has(s.origin)).toBe(true);
+    // Artifacts change hands only to real polities (or are lost).
+    const a = arrays.artifact;
+    for (let k = 0; k < a.length; k += 3) {
+      expect(a[k + 1]!).toBeLessThan(index.artifacts.length);
+      expect(a[k + 2]!).toBeLessThan(index.polities.length);
+    }
+  });
+
   it("records wars, battles and conquests consistently", () => {
     expect(index.wars.length).toBeGreaterThan(0);
     for (const w of index.wars) {
@@ -240,6 +265,28 @@ describe("history engine", () => {
       expect(who.name).toMatch(/^\S+ \S+/);
       expect(Array.isArray(rp.allies(p))).toBe(true);
     }
+  });
+});
+
+describe("bauble maps", () => {
+  it("find a regular bauble's period, and trust it more with the years watched", () => {
+    const m: PatternMap = { since: 0, starts: [], meanLen: 5, period: 0, tol: 0, conf: 0, busyUntil: 0 };
+    for (let d = 3; d < 2000; d += 100) m.starts.push(d);
+    guess(m, 2000);
+    expect(m.period).toBeCloseTo(100, 0);
+    const early = m.conf;
+    guess(m, 20 * 365);
+    expect(m.conf).toBeGreaterThan(early);
+    expect(predictNext(m, 2000)).toBeCloseTo(2003, 0);
+  });
+
+  it("are unsure of an irregular one", () => {
+    const r = new Rng(5);
+    const m: PatternMap = { since: 0, starts: [], meanLen: 5, period: 0, tol: 0, conf: 0, busyUntil: 0 };
+    let d = 0;
+    for (let k = 0; k < 20; k++) m.starts.push((d += Math.round(r.range(20, 400))));
+    guess(m, 40 * 365);
+    expect(m.conf).toBeLessThan(0.5);
   });
 });
 

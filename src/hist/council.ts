@@ -6,6 +6,8 @@ import { COUNCIL_SEATS, EP, F, O, S, SEAT_SKILL, T } from "./people";
 import { DIPLO } from "./record";
 import { declareWar, warCouncil } from "./war";
 import { newsMonth, rumourOptions } from "./news";
+import { expeditionOptions } from "./baubles";
+import { stricken } from "./plague";
 
 /**
  * People and their polities (history-engine-design.md §5, milestone 3): courts, succession, plots, and
@@ -216,11 +218,15 @@ export function death(e: HistoryEngine, x: number, fate: number): void {
   const pol = P.polity[x]!;
   const office = P.office[x]!;
   const p = pol >= 0 ? e.polities[pol]! : null;
-  if (p && p.ended < 0 && p.ruler === x) {
-    epithetFor(e, p, x, 1);
-    P.kill(x, e.day, fate);
-    succession(e, p, fate === F.assassinated ? 3 : 1);
-    return;
+  if (office === O.ruler) {
+    // A ruler may hold more than one crown (a union): every throne falls vacant.
+    const thrones = e.polities.filter((q) => q.ended < 0 && q.ruler === x);
+    if (thrones.length) {
+      epithetFor(e, thrones[0]!, x, 1);
+      P.kill(x, e.day, fate);
+      for (const q of thrones) succession(e, q, fate === F.assassinated ? 3 : 1);
+      return;
+    }
   }
   P.kill(x, e.day, fate);
   if (p && p.ended < 0) {
@@ -335,10 +341,13 @@ export function peopleYear(e: HistoryEngine): void {
   }
   e.living.length = w;
   const n = e.living.length;
+  // Courts with the long leaf live longer.
+  const longLife = new Set<number>();
+  for (const a of e.baubles.artifacts) if (a.kind === "long leaf" && a.holder >= 0) longLife.add(a.holder);
   for (let k = 0; k < n; k++) {
     const x = e.living[k]!;
     if (!P.alive(x)) continue;
-    if (r.next() < P.mortality(x, day)) {
+    if (r.next() < P.mortality(x, day) * (longLife.has(P.polity[x]!) ? 0.5 : 1)) {
       death(e, x, P.age(x, day) > 60 || r.next() < 0.5 ? F.age : F.illness);
       continue;
     }
@@ -520,6 +529,17 @@ export function council(e: HistoryEngine, p: Polity): void {
   diplomacyOptions(e, p, opts, has, goal);
   warCouncil(e, p, opts, has, p.goalTarget, yearIncome);
   rumourOptions(e, p, opts, has);
+  expeditionOptions(e, p, opts, has, yearIncome);
+  // Quarantine the stricken habitats: no trade in or out, and angry people.
+  const sick = stricken(e, p);
+  if (sick > 0 && p.quarantineUntil < day)
+    opts.push({
+      u: -0.2 + (3 * sick) / m + 0.3 * has(T.paranoid) + 0.2 * has(T.cautious) - 0.2 * has(T.greedy),
+      run: () => {
+        p.quarantineUntil = day + 365;
+        for (const h of p.members) if (e.plagues.active.has(h)) e.unrest[h] = e.unrest[h]! + 0.1;
+      },
+    });
   if (p.ended >= 0) return;
 
   // Softmax: cautious rulers choose sharply, bold ones more on a whim.

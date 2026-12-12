@@ -1014,3 +1014,33 @@ button.link:hover {
   padding-left: 16px;
   font-size: 12px;
 }
+
+.replay-bauble p {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.replay-bauble .open {
+  color: #5fe0ea;
+}
+.bauble-openings .axis,
+.bauble-conf .now,
+.bauble-openings .now {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.bauble-openings .past {
+  fill: #5fe0ea;
+}
+.bauble-openings .future {
+  fill: #5fe0ea;
+  opacity: 0.35;
+}
+.bauble-conf path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.toggle.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}

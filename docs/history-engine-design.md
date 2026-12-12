@@ -528,7 +528,7 @@ Each milestone ends with a run that produces a history and a replay to look at.
 
 Milestones 1–3 give a playable "history viewer" on their own. Each later milestone adds a system to it.
 
-**Status.** Milestones 1–5 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
+**Status.** Milestones 1–6 are implemented (`src/hist`, `tools/history.mjs`, `src/ui/ReplayPanel.tsx`).
 
 Milestone 1, skeleton and replay:
 
@@ -649,9 +649,48 @@ Milestone 5, information (`news.ts`):
   traders (from the recorded lane trade) and faded by the age of the news. Realms never heard of are
   marked. This is drawn from the recorded trade and radio, an approximation of the knowledge store.
 
-The default world records 800 years in about ten minutes (`npm run history`). The health report checks
+Milestone 6, baubles, finds and plague (`baubles.ts`, `plague.ts`):
+
+- **Hidden schedules:** each of the 1,118 baubles has 2–4 cycles (30 days to 40 years, one usually
+  dominant) with slow drift. Its field opens when their sum passes a threshold set for a share of open
+  days between 0.2 and 5 %. One in twenty hardly ever opens. Each has 1–4 layers of deposits with
+  richness, depth, finds and dangers. A rare waking (a flare that damages nearby habitats) scrambles
+  its schedule.
+- **Watching:** a realm watches a bauble when it holds a habitat within 1,500 m/s of it with the
+  culture to keep an observatory (0.45). Every opening it sees goes into its pattern map.
+- **Maps:** instead of a particle set, a map keeps the openings seen. It takes the candidate period
+  that explains the most of them, without predicting openings that failed to come. Its confidence
+  grows with the openings explained and the years of watching (about 20), so mapping takes decades and
+  irregular baubles stay uncertain. Allies share maps, spymasters steal them, a fallen realm's maps go
+  to whoever took its capital, and old charts found in baubles give records from before the
+  Occupation.
+- **Expeditions:** a realm with a map at least 50 % sure plans a real transfer (with a latest arrival)
+  to arrive before the predicted opening. The crew mines while the field is open and leaves at the
+  predicted close. A field that closes early may trap them; trapped crews sometimes walk out at a
+  later opening. The haul lands when the crew comes home: treasury, wealth, and industry from exotic
+  materials. An empty voyage is wasted.
+- **Finds:** rare finds are named artifacts with lasting effects while held: ghost tech and exotic
+  weapons (war strength; weapons anger neighbours), cloaking (fleets unseen), forgotten technology
+  (culture once scholars decipher it), glass wheat (farms), the long leaf (courts live longer), dream
+  resin (calm), matched bones (one goes to an ally) and charts. Artifacts stay at the habitat they are
+  kept at, so they are captured with it.
+- **Dangers:** eruptions destroy expeditions, and blights come home with miners and spread along
+  lanes.
+- **Plague:** some layers carry pathogens, so plague starts where expeditions come home. Each strain
+  has its own transmission, incubation, illness and lethality. Within a habitat an outbreak follows a
+  daily infection model (susceptible, exposed, infectious, recovered), stepped a month at a time. It
+  spreads along lanes and with arriving ships, mutates on long chains, and leaves immunity for
+  decades. Culture lowers lethality. Rulers quarantine stricken habitats (no trade, angry people) and
+  blame the realm a plague came from.
+- **Replay:** selecting a bauble shows the atlas (open or closed, openings 40 years either side, the
+  best map's confidence over the history, who holds maps, finds). A plague switch marks stricken
+  habitats. Expeditions fly in cyan, realms list the artifacts they hold, and the deadliest plagues are
+  epochs.
+
+The default world records 800 years in about half an hour (`npm run history`). The health report checks
 settlement, polities, collapses, convoys, coups, chronicle density, reign length, wars, wars begun on
-stale or false news, conquests and war length. Baubles (milestone 6) are next.
+stale or false news, conquests, war length, bauble mapping, expeditions, finds and plague. Other actors
+(milestone 7) are next.
 
 ## 15. Open questions
 

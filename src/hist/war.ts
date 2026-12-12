@@ -5,6 +5,7 @@ import { F, S, T } from "./people";
 import { DIPLO } from "./record";
 import { believedNavy, deceivedBy, hear, luredAgainst, newsAge, shipsOf } from "./news";
 import { partnersOf } from "./council";
+import { edges } from "./baubles";
 import { AU } from "../sim/constants";
 
 /**
@@ -94,7 +95,7 @@ export function navyCap(e: HistoryEngine, p: Polity): number {
 
 /** Technology multiplier of a realm's ships (culture of its capital). */
 function tech(e: HistoryEngine, p: Polity): number {
-  return 0.6 + 0.8 * e.culture[p.capital]!;
+  return (0.6 + 0.8 * e.culture[p.capital]!) * edges(e, p.id).war;
 }
 
 /**
@@ -486,7 +487,8 @@ function strike(e: HistoryEngine, p: Polity): void {
   // Drive plumes are seen by habitats of the target's realm within sensor range; then it may race a
   // fleet there. Unseen, the fleet is known only when it arrives.
   const q = e.polities[e.owner[best]!]!;
-  f.seen = sighted(e, q, base);
+  // Cloaked fleets are not seen.
+  f.seen = !edges(e, p.id).cloak && sighted(e, q, base);
   if (f.seen) hear(e, q, p, e.day);
   if (f.seen) defend(e, q, war, best);
 }

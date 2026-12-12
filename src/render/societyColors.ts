@@ -335,14 +335,24 @@ export function beliefColoring(
   };
 }
 
-/** The replay map: the truth, or what one realm believed. */
+/** The replay map: the truth, or what one realm believed; optionally with plague marked. */
 export function replayMapColoring(
   rp: HistoryReplay,
   selected: number | null,
   view: number | null,
+  plague = false,
 ): MapColoring {
   const names = (p: number) => rp.index.polities[p]?.name ?? "?";
-  if (view === null) return replayColoring(rp.owners, names, selected, rp.once);
-  const b = rp.belief(view);
-  return beliefColoring(b.owners, b.age, names, view);
+  let c: MapColoring;
+  if (view === null) c = replayColoring(rp.owners, names, selected, rp.once);
+  else {
+    const b = rp.belief(view);
+    c = beliefColoring(b.owners, b.age, names, view);
+  }
+  if (!plague) return c;
+  const sick = rp.sick();
+  return {
+    legend: [{ label: `Plague (${sick.size})`, color: PLAGUE_COLOR.sick }, ...c.legend],
+    colorOf: (i) => (sick.has(i) ? PLAGUE_COLOR.sick : c.colorOf(i)),
+  };
 }

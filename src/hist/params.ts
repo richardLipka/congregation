@@ -137,6 +137,31 @@ export const HIST = {
   /** Days a planted rumour is believed against traders' news, and years between two plantings. */
   rumourHoldDays: 240,
   rumourYears: 8,
+  // ---------------------------------------------------------------- baubles and plague (milestone 6)
+  /** Δv (m/s) within which a habitat can watch a bauble. */
+  watchDv: 1500,
+  /** Culture a habitat needs to keep an observatory, and years of watching before a map is trusted. */
+  watchCulture: 0.45,
+  mapYears: 30,
+  /** Confidence a realm needs to send an expedition, and that counts a bauble as mapped. */
+  expeditionConf: 0.55,
+  /** Days between two expeditions of one realm. */
+  expeditionGap: 180,
+  /** Yearly chance that a ruler shares a map with an ally. */
+  mapShare: 0.08,
+  mappedConf: 0.6,
+  /** Cost of an expedition (years of the realm's income). */
+  expeditionCost: 0.05,
+  expeditionTimeWeight: 1,
+  /** Chance that a field closing early traps the crew inside. */
+  trapChance: 0.35,
+  /** Yearly chance that a bauble wakes (flares, and its schedule changes). */
+  wakeChance: 0.0003,
+  /** Monthly chance that a blight spreads along a lane. */
+  blightSpread: 0.012,
+  /** Plague spread along a lane (× peak prevalence × 30 days × transmission), and the chance of a mutation. */
+  plagueLane: 2,
+  mutation: 0.03,
   // ---------------------------------------------------------------- war scale
   /** Years a realm keeps the peace after a war before it may declare another. */
   peaceYears: 10,
