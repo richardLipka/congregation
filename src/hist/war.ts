@@ -1,8 +1,12 @@
 import { DAYS_PER_YEAR } from "./calendar";
 import { NONE, type HistoryEngine, type Polity } from "./engine";
 import { HIST } from "./params";
+import { abhorsSlavery } from "./court";
+import { G, aggrieve } from "./factions";
 import { F, S, T } from "./people";
-import { DIPLO } from "./record";
+import { DIPLO, WAR_OUTCOMES } from "./record";
+
+export { WAR_OUTCOMES };
 import { believedNavy, deceivedBy, hear, luredAgainst, newsAge, shipsOf } from "./news";
 import { partnersOf } from "./council";
 import { edges } from "./baubles";
@@ -43,13 +47,6 @@ export const WAR_CAUSES = [
 ] as const;
 export type WarCause = (typeof WAR_CAUSES)[number];
 /** How a war ended: attackers won, defenders won, white peace, or one side was gone. */
-export const WAR_OUTCOMES = [
-  "goes on",
-  "the attackers prevailed",
-  "the defenders prevailed",
-  "white peace",
-  "a side was destroyed",
-] as const;
 
 export interface War {
   id: number;
@@ -224,8 +221,7 @@ export function warCouncil(
         o.faith !== p.faith
       )
         holy.add(q);
-      if (e.faiths.is(p.faith, "slavery", 1) && day - o.slaverDay < 10 * YEAR && !P.has(p.ruler, T.cynical))
-        freeing.add(q);
+      if (abhorsSlavery(e, p) && day - o.slaverDay < 10 * YEAR && !P.has(p.ruler, T.cynical)) freeing.add(q);
     }
   for (const q of holy) candidates.add(q);
   for (const q of freeing) candidates.add(q);
@@ -759,6 +755,7 @@ export function siegeMonth(e: HistoryEngine, f: Fleet): void {
     return;
   }
   e.unrest[h] = e.unrest[h]! + 0.02;
+  aggrieve(e, h, 0.04, G.war);
   const hold =
     HIST.siegeDays *
     (0.3 + e.integrity[h]!) *
@@ -773,6 +770,7 @@ export function siegeMonth(e: HistoryEngine, f: Fleet): void {
   e.besieged[h] = NONE;
   e.setOwner(h, p.id);
   e.loyalty[h] = 0.3;
+  aggrieve(e, h, cruel ? 0.8 : 0.4, G.war);
   if (cruel) {
     e.pop[h] = e.pop[h]! * 0.8;
     e.wealth[h] = 0;

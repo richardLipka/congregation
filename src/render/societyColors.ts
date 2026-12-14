@@ -1,7 +1,7 @@
 import type { HabitatType } from "../sim/habitat";
 import type { Reach } from "../sim/nav/reach";
-import type { Reputation, StandingLabel } from "../sim/society/reputation";
-import type { Society } from "../sim/society/society";
+import { FLAG, standingIn, type LiveSnapshot } from "../hist/liveState";
+import type { StandingLabel } from "../hist/reputation";
 import type { HistoryReplay } from "../hist/replay";
 import { TYPE_COLOR } from "./colors";
 
@@ -37,14 +37,16 @@ export const STANDING_COLOR: Record<StandingLabel, string> = {
 };
 
 export interface ColoringOptions {
-  /** Show the political map as it was at the start of this Occupation year. */
-  viewYear?: number | null;
-  reputation?: Reputation;
-  t?: number;
+  /** The political map as it was on a past day: the owner of each habitat then. */
+  viewOwners?: Int32Array | null;
+  /** Name of a realm (living or fallen). */
+  names?: (polity: number) => string;
   /** Reach estimate for the reach map. */
   reach?: Reach | null;
   /** Ports that refuse the ship (reach map). */
   refused?: (habitat: number) => boolean;
+  /** Realms at war with a realm. */
+  enemies?: (polity: number) => number[];
 }
 
 /**
@@ -89,10 +91,10 @@ export interface MapColoring {
   colorOf: (habitat: number) => string;
 }
 
-/** Colours for the current map mode. Political colours are relative to the selected habitat's polity. */
+/** Colours for the current map mode, from the live world. Political colours follow the selected habitat's realm. */
 export function mapColoring(
   mode: MapMode,
-  society: Society | null,
+  state: LiveSnapshot | null,
   types: readonly HabitatType[],
   selected: number | null,
   opts: ColoringOptions = {},
@@ -130,11 +132,12 @@ export function mapColoring(
       colorOf,
     };
   }
-  if (mode === "type" || !society) return { legend: [], colorOf: (i) => TYPE_COLOR[types[i]!] };
-  const s = society;
+  if (mode === "type" || !state) return { legend: [], colorOf: (i) => TYPE_COLOR[types[i]!] };
+  const s = state;
+  const settled = (i: number) => s.owner[i]! >= 0;
+  const names = opts.names ?? ((p: number) => s.polities.find((x) => x.id === p)?.name ?? "?");
 
-  if (mode === "standing" && opts.reputation) {
-    const rep = opts.reputation;
+  if (mode === "standing") {
     const cache = new Map<number, string>();
     const labels = Object.keys(STANDING_COLOR) as StandingLabel[];
     return {
@@ -143,46 +146,44 @@ export function mapColoring(
         { label: "Uninhabited", color: UNSETTLED },
       ],
       colorOf: (i) => {
-        if (!s.isSettled(i)) return UNSETTLED;
-        const p = s.polity[i]!;
+        if (!settled(i)) return UNSETTLED;
+        const p = s.owner[i]!;
         let c = cache.get(p);
-        if (!c) cache.set(p, (c = STANDING_COLOR[rep.standing(s, p, opts.t ?? 0).label]));
+        if (!c) cache.set(p, (c = STANDING_COLOR[standingIn(s, p).label]));
         return c;
       },
     };
   }
 
   if (mode === "plague") {
-    const names = s.activeEpidemics().map((e) => e.name);
     return {
       legend: [
-        { label: names.length ? `Sick (${names.slice(0, 2).join(", ")})` : "Sick", color: PLAGUE_COLOR.sick },
+        { label: "Sick", color: PLAGUE_COLOR.sick },
         { label: "Recovered, immune", color: PLAGUE_COLOR.immune },
         { label: "Untouched", color: PLAGUE_COLOR.healthy },
         { label: "Uninhabited", color: UNSETTLED },
       ],
       colorOf: (i) =>
-        !s.isSettled(i)
+        !settled(i)
           ? UNSETTLED
-          : s.sick[i]! > 0
+          : s.flags[i]! & FLAG.sick
             ? PLAGUE_COLOR.sick
-            : s.immunity[i]! > 0.3
+            : s.flags[i]! & FLAG.immune
               ? PLAGUE_COLOR.immune
               : PLAGUE_COLOR.healthy,
     };
   }
 
-  if (opts.viewYear !== undefined && opts.viewYear !== null) {
-    // The past: who governed what at the start of that year (from the ownership log); the three
-    // largest states of the time get colours.
-    const owners = s.ownersAt(opts.viewYear);
+  if (opts.viewOwners) {
+    // The past: who governed what then; the three largest states of the time get colours.
+    const owners = opts.viewOwners;
     const count = new Map<number, number>();
     for (const o of owners) if (o >= 0) count.set(o, (count.get(o) ?? 0) + 1);
     const top = [...count].sort((a, b) => b[1] - a[1]).slice(0, 3);
     const role = new Map<number, string>();
     const legend: LegendItem[] = top.map(([p, n], k) => {
       role.set(p, POLITY_SLOTS[k]!);
-      return { label: `${s.polities[p]!.name} (${n})`, color: POLITY_SLOTS[k]!, polity: p };
+      return { label: `${names(p)} (${n})`, color: POLITY_SLOTS[k]!, polity: p };
     });
     legend.push(
       { label: "Other polities", color: OTHER_SETTLED },
@@ -201,31 +202,29 @@ export function mapColoring(
         { label: "Prosperous", color: RAMP[RAMP.length - 1]! },
         { label: "Uninhabited", color: UNSETTLED },
       ],
-      colorOf: (i) => (s.isSettled(i) ? rampColor((s.prosperity(i) - 0.2) / 0.65) : UNSETTLED),
+      colorOf: (i) => (settled(i) ? rampColor((s.prosperity[i]! - 0.15) / 0.6) : UNSETTLED),
     };
   }
 
-  // Political: relative to the selected polity, else the three largest powers.
+  // Political: relative to the selected realm, else the three largest powers.
   const role = new Map<number, string>();
   const legend: LegendItem[] = [];
-  const sel = selected !== null && s.isSettled(selected) ? s.polity[selected]! : -1;
-  if (sel >= 0) {
-    const p = s.polities[sel]!;
+  const sel = selected !== null && settled(selected) ? s.owner[selected]! : -1;
+  const P = sel >= 0 ? s.polities.find((x) => x.id === sel) : undefined;
+  if (P) {
     role.set(sel, POLITY_SLOTS[0]);
-    legend.push({ label: p.name, color: POLITY_SLOTS[0], polity: sel });
-    const enemies = new Set<number>();
-    for (const w of s.warsOf(sel))
-      for (const q of w.attackers.includes(sel) ? w.defenders : w.attackers) enemies.add(q);
-    const allies = s.alliesOf(sel);
+    legend.push({ label: P.name, color: POLITY_SLOTS[0], polity: sel });
+    const allies = P.allies.filter((a) => a !== sel);
     for (const a of allies) role.set(a, POLITY_SLOTS[2]);
-    for (const e of enemies) role.set(e, POLITY_SLOTS[1]);
+    for (const e of P.embargo) if (!role.has(e)) role.set(e, OTHER_SETTLED);
     if (allies.length) legend.push({ label: `Allies (${allies.length})`, color: POLITY_SLOTS[2] });
-    if (enemies.size) legend.push({ label: `At war with (${enemies.size})`, color: POLITY_SLOTS[1] });
+    if (opts.enemies) {
+      const enemies = opts.enemies(sel);
+      for (const e of enemies) role.set(e, POLITY_SLOTS[1]);
+      if (enemies.length) legend.push({ label: `At war with (${enemies.length})`, color: POLITY_SLOTS[1] });
+    }
   } else {
-    const top = s
-      .livingPolities()
-      .sort((a, b) => b.population - a.population)
-      .slice(0, 3);
+    const top = [...s.polities].sort((a, b) => b.population - a.population).slice(0, 3);
     top.forEach((p, k) => {
       role.set(p.id, POLITY_SLOTS[k]!);
       legend.push({ label: p.name, color: POLITY_SLOTS[k]!, polity: p.id });
@@ -234,10 +233,7 @@ export function mapColoring(
   legend.push({ label: "Other polities", color: OTHER_SETTLED }, { label: "Uninhabited", color: UNSETTLED });
   return {
     legend,
-    colorOf: (i) => {
-      if (!s.isSettled(i)) return UNSETTLED;
-      return role.get(s.polity[i]!) ?? OTHER_SETTLED;
-    },
+    colorOf: (i) => (settled(i) ? (role.get(s.owner[i]!) ?? OTHER_SETTLED) : UNSETTLED),
   };
 }
 

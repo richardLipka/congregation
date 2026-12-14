@@ -1,5 +1,6 @@
 import { dayOfYear } from "./calendar";
-import type { LiveRequest, LiveResponse } from "./liveProtocol";
+import type { CaptainAct, LiveRequest, LiveResponse } from "./liveProtocol";
+import type { HabitatDetail, LivePolity, LiveSnapshot } from "./liveState";
 import { mergeHistory, unpackArrays, type HistoryData } from "./record";
 import { HistoryReplay } from "./replay";
 
@@ -21,6 +22,17 @@ export class LiveHistory {
   view: HistoryReplay | null = null;
   /** Bumped whenever `view` is rebuilt. */
   version = 0;
+  /** The state of the world today (habitats, realms, merchants, the captain's standing). */
+  state: LiveSnapshot | null = null;
+  /** Bumped whenever `state` is replaced. */
+  stateVersion = 0;
+  /** Detail of the habitat last asked for (its market). */
+  detail: HabitatDetail | null = null;
+  private asking = false;
+  private stating = false;
+  private lastState = 0;
+  private dirty = false;
+  private polities = new Map<number, LivePolity>();
   private readonly worker: Worker;
   private advancing = false;
   private outputting = false;
@@ -67,6 +79,7 @@ export class LiveHistory {
       this.day = m.day;
       this.captain = m.captain;
       this.requestOutput();
+      this.requestState();
     } else if (m.type === "at") {
       this.advancing = false;
       this.day = m.day;
@@ -79,6 +92,14 @@ export class LiveHistory {
       this.view = v;
       this.viewDay = m.index.until ?? this.day;
       this.version++;
+    } else if (m.type === "state") {
+      this.stating = false;
+      this.state = m.state;
+      this.polities = new Map(m.state.polities.map((p) => [p.id, p]));
+      this.stateVersion++;
+    } else if (m.type === "habitat") {
+      this.asking = false;
+      this.detail = m.detail;
     } else if (m.type === "error") {
       this.status = "error";
       this.message = m.message;
@@ -93,6 +114,50 @@ export class LiveHistory {
     if (this.status !== "ready" || this.advancing || day < this.day + 1) return;
     this.advancing = true;
     this.send({ type: "advance", day });
+  }
+
+  /** Ask for the state of the world if the engine has moved on (at most every `minMs` of real time). */
+  refreshState(minMs = 1000): void {
+    if (this.status !== "ready" || this.stating) return;
+    if (this.state && this.state.day >= this.day && !this.dirty) return;
+    if (performance.now() - this.lastState < minMs) return;
+    this.requestState();
+  }
+
+  private requestState(): void {
+    this.stating = true;
+    this.dirty = false;
+    this.lastState = performance.now();
+    this.send({ type: "state" });
+  }
+
+  /** Ask for a habitat's detail (its market); the answer replaces `detail`. */
+  askHabitat(habitat: number): void {
+    if (this.status !== "ready" || this.asking) return;
+    this.asking = true;
+    this.send({ type: "habitat", habitat });
+  }
+
+  /** A living realm in the latest state. */
+  polity(id: number): LivePolity | undefined {
+    return this.polities.get(id);
+  }
+
+  /** The captain did something the realms notice. */
+  act(a: CaptainAct): void {
+    if (this.status !== "ready") return;
+    this.send({ type: "act", act: a });
+    this.dirty = true;
+    this.lastState = 0;
+  }
+
+  /**
+   * The latest day the game clock may show: the engine's day and a little slack (the clock waits for the
+   * world). Null while there is no engine to wait for.
+   */
+  clockLimitDay(): number | null {
+    if (this.status === "error") return null;
+    return this.day + 2;
   }
 
   /** Rebuild the view if the engine has moved on (at most every `minMs` of real time). */

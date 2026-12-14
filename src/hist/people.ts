@@ -1,5 +1,5 @@
 import type { Rng } from "../sim/rng";
-import { FAMILY, GIVEN } from "../sim/society/chronicle";
+import { FAMILY, GIVEN } from "./names";
 import { DAYS_PER_YEAR } from "./calendar";
 import { HIST } from "./params";
 
@@ -54,6 +54,8 @@ export const OFFICES = [
   "marshal",
   "spymaster",
   "scholar",
+  "regent",
+  "rebel",
 ] as const;
 export type Office = (typeof OFFICES)[number];
 export const O = Object.fromEntries(OFFICES.map((o, k) => [o, k])) as Record<Office, number>;

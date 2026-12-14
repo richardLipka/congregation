@@ -1,5 +1,5 @@
 import { DAYS_PER_YEAR } from "./calendar";
-import type { HistoryArrays, HistoryIndex } from "./record";
+import { COURT, type HistoryArrays, type HistoryIndex } from "./record";
 
 /**
  * Health report of a recorded history (history-engine-design.md §12): the numbers to look at after a
@@ -23,10 +23,10 @@ function peopleEver(index: HistoryIndex): number {
   return peak + dead;
 }
 
-/** Rows of a log (stride n) whose kind (the third value) is k. */
-function countKind(log: Int32Array, n: number, k: number): number {
+/** Rows of a log (stride n) whose kind (the value at `at`, by default the third) is k. */
+function countKind(log: Int32Array, n: number, k: number, at = 2): number {
   let c = 0;
-  for (let i = 2; i < log.length; i += n) if (log[i] === k) c++;
+  for (let i = at; i < log.length; i += n) if (log[i] === k) c++;
   return c;
 }
 
@@ -171,7 +171,45 @@ export function healthChecks(index: HistoryIndex, arrays?: HistoryArrays): Healt
         len += (r[k + 3]! - r[k + 2]!) / DAYS_PER_YEAR;
       }
     checks.push({ name: "Mean reign (years)", value: n ? len / n : 0, band: [6, 35], unit: "" });
+    // court.log rows are day, kind, …: the kind is the second value.
+    const court = arrays.courtLog ?? new Int32Array(0);
+    const courtKind = (k: number) => countKind(court, 6, k, 1);
+    checks.push(
+      {
+        name: "Regencies per century",
+        value: (100 * courtKind(COURT.regency)) / years,
+        band: [1, 300],
+        unit: "",
+      },
+      {
+        name: "Habitats bought per century",
+        value: (100 * courtKind(COURT.bought)) / years,
+        band: [1, 3000],
+        unit: "",
+      },
+    );
   }
+  checks.push(
+    { name: "Merchant ships at the end", value: last.merchants ?? 0, band: [100, 2500], unit: "" },
+    {
+      name: "Merchant voyages in the last year",
+      value: last.merchantVoyages ?? 0,
+      band: [100, 50000],
+      unit: "",
+    },
+    {
+      name: "Factions per century",
+      value: (100 * (index.factions ?? []).length) / years,
+      band: [2, 500],
+      unit: "",
+    },
+    {
+      name: "Factions that rose and seceded",
+      value: (index.factions ?? []).filter((f) => f.outcome === 4).length,
+      band: [1, 400],
+      unit: "",
+    },
+  );
   return checks;
 }
 

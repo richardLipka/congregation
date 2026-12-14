@@ -6,7 +6,7 @@ import type { HistoryData } from "../hist/record";
 import { SUN_GM } from "../sim/constants";
 import { Ephemeris } from "../sim/ephemeris";
 import { generateWorld, type World } from "../sim/generator";
-import { worldCheck } from "../sim/society/society";
+import { worldCheck } from "../hist/record";
 import { fmtPop } from "./format";
 
 /**

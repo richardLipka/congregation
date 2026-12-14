@@ -96,11 +96,40 @@ export const HIST = {
   /** A convoy sails when a lane's cargo backlog (trade units) reaches this. */
   convoyCargo: 400,
   merchantTimeWeight: 1,
+  /** Merchant ships (market.ts): per settled habitat and at most; chance of a wreck per voyage, and of a sickness aboard. */
+  merchantsPerHabitat: 0.25,
+  merchantMax: 2000,
+  merchantWreck: 0.003,
+  merchantPlague: 0.3,
 
   // ---------------------------------------------------------------- polities (simple rules)
   /** A habitat this disloyal and restless may secede, taking disloyal neighbours along. */
   secedeLoyalty: 0.2,
   secedeChance: 0.04,
+  /** Grievances (factions.ts): yearly fading; a habitat this aggrieved, or this disloyal, may found a faction (yearly chance). */
+  grievanceFade: 0.35,
+  factionGrievance: 0.3,
+  factionLoyalty: 0.35,
+  factionChance: 0.04,
+  /** Habitats join a faction this aggrieved or disloyal, within this Δv of its seat (m/s); at least and at most so many. */
+  factionJoin: 0.15,
+  factionJoinLoyalty: 0.45,
+  factionDv: 6000,
+  factionMin: 3,
+  factionMax: 16,
+  /** A faction this disloyal may rise (yearly chance); with this many habitats it secedes, else it riots. */
+  revoltLoyalty: 0.3,
+  revoltChance: 0.3,
+  factionRise: 4,
+  /** Railgun relief (incidents.ts): donors keep this much of their need, fire within this Δv (m/s); relief this large is chronicled. */
+  reliefKeep: 1.15,
+  railDv: 4000,
+  reliefNotable: 300_000,
+  /** Yearly chance of a collision at a habitat of mean trade; deaths that make it to the chronicle. */
+  collisionChance: 0.004,
+  collisionNotable: 20_000,
+  /** Share of its income a vassal pays its overlord each year. */
+  tribute: 0.1,
   /** Small polities (≤ members) beside a much stronger friendly one may join it. */
   joinMembers: 2,
   joinChance: 0.01,
@@ -206,7 +235,7 @@ export const HIST = {
   guildDecay: 0.05,
   loanInterest: 0.08,
   defaultIncomes: 3,
-  companyWealth: 3,
+  companyWealth: 4,
   /** Outlaws: yearly chance a realm spawns a band (× unrest and defeat); their reach (m/s); monthly
    * chance of a raid; chance pirates take an expedition's haul; ships that make a confederacy. */
   bandChance: 0.03,

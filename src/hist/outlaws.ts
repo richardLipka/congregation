@@ -1,6 +1,7 @@
 import { DAYS_PER_YEAR } from "./calendar";
 import { NONE, type HistoryEngine, type Polity } from "./engine";
 import { HIST } from "./params";
+import { allowsSlavery } from "./court";
 import { T } from "./people";
 import { RAID_LOG } from "./record";
 
@@ -125,7 +126,7 @@ export function outlawYear(e: HistoryEngine): void {
     if (r.next() > HIST.bandChance * (0.2 + unrest + lost)) continue;
     // Slavers rise where the faith allows it and the ruler is cruel or greedy.
     const slaving =
-      e.faiths.is(p.faith, "slavery", 0) &&
+      allowsSlavery(e, p) &&
       p.ruler >= 0 &&
       (e.people.has(p.ruler, T.cruel) || e.people.has(p.ruler, T.greedy)) &&
       r.next() < 0.4;
@@ -249,10 +250,10 @@ function slaveRaid(e: HistoryEngine, b: Band, h: number, victim: Polity): void {
 
 function slaveMarket(e: HistoryEngine, b: Band): Polity | null {
   const o = e.polities[b.origin]!;
-  if (o.ended < 0 && e.faiths.is(o.faith, "slavery", 0)) return o;
+  if (o.ended < 0 && allowsSlavery(e, o)) return o;
   for (const h of b.reach) {
     const q = e.owner[h]!;
-    if (q >= 0 && e.faiths.is(e.polities[q]!.faith, "slavery", 0)) return e.polities[q]!;
+    if (q >= 0 && allowsSlavery(e, e.polities[q]!)) return e.polities[q]!;
   }
   return null;
 }
@@ -316,7 +317,7 @@ export function outlawOptions(
     }
   }
   // A ruler whose faith allows slavery may send raiders against a weak neighbour.
-  if (e.faiths.is(p.faith, "slavery", 0) && p.navy >= 2 && day - p.slaverDay > 3 * YEAR) {
+  if (allowsSlavery(e, p) && p.navy >= 2 && day - p.slaverDay > 3 * YEAR) {
     let target = NONE;
     for (const h of p.members.slice(0, 12)) {
       for (const j of e.neighbours(h).slice(0, 8)) {

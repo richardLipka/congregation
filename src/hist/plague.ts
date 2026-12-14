@@ -1,6 +1,7 @@
 import { DAYS_PER_YEAR } from "./calendar";
 import { NONE, type HistoryEngine } from "./engine";
 import { HIST } from "./params";
+import { G, aggrieve } from "./factions";
 import { hasAcademy } from "./scholars";
 
 /**
@@ -130,6 +131,7 @@ export function plagueMonth(e: HistoryEngine, h: number): void {
     e.event("plague", `${cap(s.name)} has killed a million people`, [h], o0(e, h), []);
   }
   e.unrest[h] = e.unrest[h]! + Math.min(0.2, 3 * dead);
+  aggrieve(e, h, Math.min(0.5, 6 * dead), G.plague);
   e.noteDeaths(deaths);
   // Spread along the lanes, by prevalence (quarantined habitats send no ships).
   const o = e.owner[h]!;

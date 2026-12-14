@@ -3,7 +3,7 @@ import type { Game } from "../game";
 import { DAYS_PER_YEAR, formatHistoryDate } from "../hist/calendar";
 import { REIGN_END } from "../hist/record";
 import type { HistoryReplay } from "../hist/replay";
-import { GOV, type Government } from "../sim/society/params";
+import { GOV, type Government } from "../hist/govern";
 import { replayMapColoring } from "../render/societyColors";
 import { closeReplay, useTicker } from "./App";
 import { fmtPop } from "./format";

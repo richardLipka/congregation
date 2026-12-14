@@ -33,12 +33,8 @@ export interface UiState {
   bookOpen: boolean;
   /** Show sunjammer traffic on the map. */
   showTraffic: boolean;
-  /** Occupation year reached by the history simulation (progress while it runs at startup). */
-  historyYear: number;
   /** Year shown on the political map from the timeline (null = the present). */
   historyView: number | null;
-  /** Where the history came from: still loading, a stored file, or simulated in this browser. */
-  historySource: "loading" | "stored" | "simulated";
   /** Replay of the recorded history (history engine) open: the map shows the replay day. */
   replayOpen: boolean;
   /** Polity whose view the replay map shows (what it believed), or null for the truth. */
@@ -90,9 +86,7 @@ export function createUiStore(): Store<UiState> {
     chronicleOpen: false,
     bookOpen: false,
     showTraffic: true,
-    historyYear: 0,
     historyView: null,
-    historySource: "loading",
     replayOpen: false,
     replayView: null,
     replayPlague: false,

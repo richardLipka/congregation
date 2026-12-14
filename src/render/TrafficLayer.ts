@@ -4,8 +4,23 @@ import type { Ephemeris } from "../sim/ephemeris";
 import { solveLambert } from "../sim/nav/lambert";
 import { propagateKepler } from "../sim/ship/universal";
 import type { Vec3 } from "../sim/ship/vec";
-import type { Fleet } from "../sim/society/fleet";
-import type { Society, Voyage } from "../sim/society/society";
+import { DAY } from "../sim/constants";
+import { tOfDay } from "../hist/calendar";
+import type { LiveSnapshot } from "../hist/liveState";
+
+/** A voyage drawn on the map (game times in s). */
+export interface Voyage {
+  from: number;
+  to: number;
+  depart: number;
+  arrive: number;
+  kind: "trade" | "colony" | "war" | "rail";
+  /** Merchant ship id (trade only). */
+  ship?: number;
+}
+
+/** Railgun containers take about this long to reach a neighbour. */
+const RAIL_DAYS = 20;
 
 export const TRAFFIC_COLOR: Record<Voyage["kind"], string> = {
   trade: "#9fb3c8",
@@ -25,8 +40,9 @@ interface Arc {
 }
 
 /**
- * Sunjammer traffic: the merchant fleet plus colony ships from the society simulation, drawn on the
- * ballistic transfer arc of each voyage (the mean path of a sail-driven ship).
+ * Live traffic of the engine's world: merchant sunjammers and railgun food containers, drawn on the
+ * ballistic transfer arc of each voyage (the mean path of a sail-driven ship). Colony ships, convoys
+ * and war fleets are drawn by the ReplayLayer from the live history.
  */
 export class TrafficLayer {
   readonly group = new THREE.Group();
@@ -36,7 +52,7 @@ export class TrafficLayer {
   private readonly trailColor = new Float32Array(MAX_SHIPS * 6);
   private readonly pos = new Float32Array(MAX_SHIPS * 3);
   private readonly color = new Float32Array(MAX_SHIPS * 3);
-  private readonly arcs = new WeakMap<Voyage, Arc>();
+  private readonly arcs = new Map<string, Arc>();
   private readonly colors = Object.fromEntries(
     Object.entries(TRAFFIC_COLOR).map(([k, c]) => [k, new THREE.Color(c)]),
   ) as Record<Voyage["kind"], THREE.Color>;
@@ -141,7 +157,7 @@ export class TrafficLayer {
   }
 
   update(
-    src: { society: Society; fleet: Fleet | null } | null,
+    state: LiveSnapshot | null,
     origin: Float64Array,
     t: number,
     pixelRatio: number,
@@ -151,9 +167,9 @@ export class TrafficLayer {
     (this.points.material as THREE.ShaderMaterial).uniforms.uSize!.value = 4 * pixelRatio;
     let n = 0;
     this.drawn.length = 0;
-    if (show && src) {
-      const all = src.fleet ? [...src.society.traffic, ...src.fleet.voyages()] : src.society.traffic;
-      for (const v of all) {
+    if (show && state) {
+      if (state !== this.from) this.rebuild(state);
+      for (const v of this.voyages) {
         if (n >= MAX_SHIPS) break;
         if (t < v.depart || t >= v.arrive) continue;
         const p = this.positionOf(v, t);
@@ -185,8 +201,36 @@ export class TrafficLayer {
     tg.getAttribute("color").needsUpdate = true;
   }
 
+  private from: LiveSnapshot | null = null;
+  private voyages: Voyage[] = [];
+
+  /** Voyages of a new snapshot: merchants under way and the last weeks' railgun shipments. */
+  private rebuild(state: LiveSnapshot): void {
+    this.from = state;
+    const out: Voyage[] = [];
+    for (const s of state.ships)
+      if (s.at < 0)
+        out.push({
+          from: s.from,
+          to: s.to,
+          depart: tOfDay(s.dep),
+          arrive: tOfDay(s.arr),
+          kind: "trade",
+          ship: s.id,
+        });
+    const r = state.rail;
+    for (let k = 0; k < r.length; k += 4)
+      if (r[k]! >= state.day - RAIL_DAYS) {
+        const depart = tOfDay(r[k]!);
+        out.push({ from: r[k + 1]!, to: r[k + 2]!, depart, arrive: depart + RAIL_DAYS * DAY, kind: "rail" });
+      }
+    this.voyages = out;
+    if (this.arcs.size > 20000) this.arcs.clear();
+  }
+
   private positionOf(v: Voyage, t: number): Vec3 {
-    let arc = this.arcs.get(v);
+    const key = `${v.kind}:${v.from}:${v.to}:${v.depart}`;
+    let arc = this.arcs.get(key);
     if (!arc) {
       const a = this.eph.stateAt(v.from, v.depart);
       const b = this.eph.stateAt(v.to, v.arrive);
@@ -194,7 +238,7 @@ export class TrafficLayer {
       const r1: Vec3 = [b.x, b.y, b.z];
       const sol = solveLambert(r0, r1, v.arrive - v.depart, SUN_GM, [0, 0, 1]);
       arc = { r0, v0: sol ? sol.v1 : null, r1 };
-      this.arcs.set(v, arc);
+      this.arcs.set(key, arc);
     }
     if (arc.v0) return propagateKepler(arc.r0, arc.v0, t - v.depart, SUN_GM).r;
     const u = (t - v.depart) / (v.arrive - v.depart);

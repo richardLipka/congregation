@@ -7,16 +7,14 @@ import { WARP_LEVELS, type Clock, type Store, type UiState } from "../ui/store";
 import { LANE_COLOR, TYPE_COLOR } from "./colors";
 import { ShipLayer } from "./ShipLayer";
 import type { ShipController } from "../sim/ship/controller";
-import type { Society } from "../sim/society/society";
-import type { Fleet } from "../sim/society/fleet";
-import type { Reputation } from "../sim/society/reputation";
-import { YEAR } from "../sim/constants";
+import type { LiveHistory } from "../hist/live";
+import { welcomeIn } from "../hist/liveState";
+import { dayOfT, dayOfYear, tOfDay } from "../hist/calendar";
 
-/** Where the map finds the (replaceable) society, merchant fleet and the player's reputation. */
+/** Where the map finds the live world, the reach estimate and the replay. */
 export type SocietySource = () => {
-  society: Society;
-  fleet: Fleet | null;
-  reputation: Reputation;
+  /** The history engine running live (its state colours the map and fills the traffic). */
+  live: LiveHistory | null;
   reach?: Reach | null;
   /** Recorded history being replayed (shown while ui.replayOpen). */
   replay?: HistoryReplay | null;
@@ -235,7 +233,16 @@ export class NavMap {
     // Replaying the recorded history: the map shows the replay day; the live game stands still.
     const rp = ui.replayOpen ? (src?.replay ?? null) : null;
     if (rp) rp.advance(dt);
-    else if (!ui.paused) this.clock.t += dt * WARP_LEVELS[ui.warpIndex]!;
+    else if (!ui.paused) {
+      // The clock waits for the world: it never runs ahead of the engine's day.
+      // While the record loads there is no world yet: hold (unless this world has no record).
+      const live = src?.live ?? null;
+      const limit = live ? live.clockLimitDay() : ui.liveMissing ? null : dayOfT(this.clock.t);
+      const tMax = limit === null ? Infinity : tOfDay(limit);
+      const next = this.clock.t + dt * WARP_LEVELS[ui.warpIndex]!;
+      this.clock.t = Math.max(this.clock.t, Math.min(next, tMax));
+      this.waiting = next > tMax;
+    }
 
     this.fpsAccum.frames++;
     this.fpsAccum.time += dt;
@@ -249,12 +256,9 @@ export class NavMap {
       this.ship.advance(this.clock.t);
       if (++this.frameCount % 15 === 0) this.ship.refreshApproach();
     }
-    const soc = src?.society;
-    const ready = !!soc && soc.year >= soc.config.historyYears && !rp;
-    if (ready) {
-      if (soc.advanceTo(this.clock.t)) soc.applyNames();
-      src!.fleet?.advanceTo(this.clock.t);
-    }
+    const live = src?.live ?? null;
+    live?.refreshState();
+    const state = !rp ? (live?.state ?? null) : null;
     this.updateMarkerColors(ui, rp);
     this.updateCameraTarget(ui, now);
     this.updateCamera();
@@ -289,13 +293,7 @@ export class NavMap {
     });
 
     if (this.traffic) this.traffic.selectedShip = ui.selectedShip;
-    this.traffic?.update(
-      ready ? src! : null,
-      this.target,
-      this.clock.t,
-      this.renderer.getPixelRatio(),
-      ui.showTraffic,
-    );
+    this.traffic?.update(state, this.target, this.clock.t, this.renderer.getPixelRatio(), ui.showTraffic);
     this.replayLayer.update(rp, this.target, this.renderer.getPixelRatio(), ui.showTraffic);
     this.updateFocusLine(ui);
     this.updateRingsAndRuler(ui);
@@ -615,8 +613,8 @@ export class NavMap {
     return { lines, material };
   }
 
-  /** Society the markers were last coloured from (it is replaced when a stored history loads). */
-  private coloredFrom: Society | null = null;
+  /** Whether the clock is held back waiting for the engine (the top bar says so). */
+  waiting = false;
 
   /** Recolour habitat markers when the map mode, the selection or the society changes. */
   private updateMarkerColors(ui: UiState, rp: HistoryReplay | null): void {
@@ -632,26 +630,35 @@ export class NavMap {
       return;
     }
     const src = this.source?.();
-    const soc = src?.society;
-    const ready = !!soc && soc.year >= soc.config.historyYears;
-    const viewYear = ui.mapMode === "polity" ? ui.historyView : null;
-    const standing =
-      ui.mapMode === "standing" ? `${src!.reputation.version}:${Math.floor(this.clock.t / (YEAR / 12))}` : "";
-    const key = `${ui.mapMode}|${ui.mapMode === "polity" ? ui.selected : ""}|${viewYear}|${standing}|${ready ? soc.version : -1}|${ui.mapMode === "reach" ? ui.reachVersion : ""}`;
-    if ((key === this.colorKey && soc === this.coloredFrom) || !this.markerColors) return;
-    this.coloredFrom = soc ?? null;
+    const live = src?.live ?? null;
+    const state = live?.state ?? null;
+    const view = live?.view ?? null;
+    const viewYear = ui.mapMode === "polity" && view ? ui.historyView : null;
+    const key = `${ui.mapMode}|${ui.mapMode === "polity" ? ui.selected : ""}|${viewYear}|${live?.stateVersion ?? -1}|${ui.mapMode === "reach" ? ui.reachVersion : ""}`;
+    if (key === this.colorKey || !this.markerColors) return;
     this.colorKey = key;
     const coloring = mapColoring(
-      ready || ui.mapMode === "reach" ? ui.mapMode : "type",
-      ready ? soc : null,
+      state || ui.mapMode === "reach" ? ui.mapMode : "type",
+      state,
       this.world.habitats.map((h) => h.type),
       ui.selected,
       {
-        viewYear,
-        reputation: src?.reputation,
-        t: this.clock.t,
+        viewOwners: viewYear !== null ? view!.ownersOn(dayOfYear(viewYear)) : null,
+        names: (p) => live?.polity(p)?.name ?? view?.index.polities[p]?.name ?? "?",
+        enemies: (p) => {
+          const P = live?.polity(p);
+          if (!P || !view) return [];
+          const out = new Set<number>();
+          for (const w of P.wars) {
+            const r = view.index.wars[w];
+            if (!r) continue;
+            const mine = r.sideA.includes(p);
+            for (const x of mine ? r.sideD : r.sideA) out.add(x);
+          }
+          return [...out];
+        },
         reach: src?.reach,
-        refused: ready ? (i) => !src!.reputation.canDock(soc, i, this.clock.t) : undefined,
+        refused: state ? (i) => !welcomeIn(state, i) : undefined,
       },
     );
     this.applyColoring(coloring);

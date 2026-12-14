@@ -102,101 +102,87 @@ const fmtBig = (v: number) =>
         ? `${(v / 1e3).toFixed(0)} k`
         : v.toFixed(0);
 
-/** Timeline tab of the chronicle: the Congregation over six centuries, and a slider into its past. */
+/** Timeline tab of the chronicle: the Congregation's years up to today, and a slider into its past. */
 export function TimelineTab({ game, ui }: { game: Game; ui: UiState }) {
-  const s = game.society;
-  const stats = s.stats;
-  const H = s.config.historyYears;
+  const view = game.live?.view;
+  if (!view) return null;
+  const now = view.year;
+  const stats = view.index.stats.filter((x) => x.year <= now);
   const years = stats.map((x) => x.year);
-  const view = ui.historyView;
+  const sel = ui.historyView !== null && ui.historyView <= now ? ui.historyView : null;
   const pick = (yr: number) => game.store.set({ historyView: yr, mapMode: "polity" });
-  const owners = view !== null ? s.ownersAt(view) : null;
-  let settledThen = 0;
-  if (owners) for (const o of owners) if (o >= 0) settledThen++;
-  const at = view !== null ? stats.find((x) => x.year === view) : undefined;
+  const at = sel !== null ? stats.find((x) => x.year === sel) : undefined;
+  const chart = (title: string, values: number[], format: (v: number) => string, testId: string) => (
+    <YearChart
+      title={title}
+      years={years}
+      values={values}
+      format={format}
+      marker={sel}
+      onPick={pick}
+      testId={testId}
+    />
+  );
+  const int = (v: number) => v.toFixed(0);
   return (
     <div className="timeline" data-testid="timeline">
       <div className="slider-row">
         <label>
-          Political map in year <b data-testid="history-view-year">{view ?? "now"}</b>
+          Political map in year <b data-testid="history-view-year">{sel ?? "now"}</b>
           <input
             type="range"
             min={0}
-            max={H}
-            value={view ?? H}
+            max={now}
+            value={sel ?? now}
             onChange={(e) => {
               const v = Number(e.target.value);
-              game.store.set(v >= H ? { historyView: null } : { historyView: v, mapMode: "polity" });
+              game.store.set(v >= now ? { historyView: null } : { historyView: v, mapMode: "polity" });
             }}
             aria-label="Year shown on the political map"
             data-testid="history-slider"
           />
         </label>
-        <button disabled={view === null} onClick={() => game.store.set({ historyView: null })}>
+        <button disabled={sel === null} onClick={() => game.store.set({ historyView: null })}>
           Present
         </button>
       </div>
       {at && (
         <p className="hint">
-          Year {view}: {fmtBig(at.population)} people on {settledThen.toLocaleString()} habitats,{" "}
-          {at.polities} polities, {at.wars} wars; the largest state held {at.largest} habitats.
+          Year {sel}: {fmtBig(at.population)} people on {at.settled.toLocaleString()} habitats, {at.polities}{" "}
+          realms, {at.wars} wars, {at.sick} habitats sick.
         </p>
       )}
       <div className="ycharts">
-        <YearChart
-          title="Population"
-          years={years}
-          values={stats.map((x) => x.population)}
-          format={fmtBig}
-          marker={view}
-          onPick={pick}
-          testId="chart-population"
-        />
-        <YearChart
-          title="Living polities"
-          years={years}
-          values={stats.map((x) => x.polities)}
-          format={(v) => v.toFixed(0)}
-          marker={view}
-          onPick={pick}
-          testId="chart-polities"
-        />
-        <YearChart
-          title="Habitats of the largest state"
-          years={years}
-          values={stats.map((x) => x.largest)}
-          format={(v) => v.toFixed(0)}
-          marker={view}
-          onPick={pick}
-          testId="chart-largest"
-        />
-        <YearChart
-          title="Wars being fought"
-          years={years}
-          values={stats.map((x) => x.wars)}
-          format={(v) => v.toFixed(0)}
-          marker={view}
-          onPick={pick}
-          testId="chart-wars"
-        />
-        <YearChart
-          title="Habitats sick with an epidemic"
-          years={years}
-          values={stats.map((x) => x.sick ?? 0)}
-          format={(v) => v.toFixed(0)}
-          marker={view}
-          onPick={pick}
-          testId="chart-sick"
-        />
-        <YearChart
-          title="Factions stirring"
-          years={years}
-          values={stats.map((x) => x.factions ?? 0)}
-          format={(v) => v.toFixed(0)}
-          marker={view}
-          onPick={pick}
-          testId="chart-factions"
-        />
+        {chart(
+          "Population",
+          stats.map((x) => x.population),
+          fmtBig,
+          "chart-population",
+        )}
+        {chart(
+          "Living realms",
+          stats.map((x) => x.polities),
+          int,
+          "chart-polities",
+        )}
+        {chart(
+          "Habitats sick with an epidemic",
+          stats.map((x) => x.sick),
+          int,
+          "chart-sick",
+        )}
+        {chart(
+          "Wars being fought",
+          stats.map((x) => x.wars),
+          int,
+          "chart-wars",
+        )}
+        {chart(
+          "Merchant ships",
+          stats.map((x) => x.merchants ?? 0),
+          int,
+          "chart-merchants",
+        )}
       </div>
     </div>
   );

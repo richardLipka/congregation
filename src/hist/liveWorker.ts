@@ -8,6 +8,8 @@ import { keyframeBefore, keyframeName, readKeyframe } from "./keyframe";
 import { historyDir } from "./record";
 import { gunzip } from "./replay";
 import type { LiveRequest, LiveResponse } from "./liveProtocol";
+import { habitatDetail, snapshotBuffers, snapshotOf } from "./liveSnapshot";
+import { onDock, onTrade } from "./reputation";
 
 /**
  * The live history engine (history-engine-design.md §13): restored from the keyframe before the year
@@ -58,6 +60,18 @@ self.onmessage = async (ev: MessageEvent<LiveRequest>) => {
       if (!engine) return;
       const { index, bytes } = engine.output();
       post({ type: "output", index, bytes }, [bytes.buffer]);
+    } else if (m.type === "state") {
+      if (!engine) return;
+      const state = snapshotOf(engine);
+      post({ type: "state", state }, snapshotBuffers(state));
+    } else if (m.type === "habitat") {
+      if (!engine) return;
+      const detail = habitatDetail(engine, m.habitat);
+      post({ type: "habitat", detail }, [detail.prices.buffer as ArrayBuffer]);
+    } else if (m.type === "act") {
+      if (!engine) return;
+      if (m.act.kind === "dock") onDock(engine, m.act.habitat);
+      else onTrade(engine, m.act.habitat, m.act.good, m.act.units);
     }
   } catch (err) {
     post({ type: "error", message: err instanceof Error ? err.message : String(err) });

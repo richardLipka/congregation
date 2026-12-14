@@ -2,33 +2,22 @@ import { useState } from "react";
 import type { Game } from "../game";
 import { mapColoring, type MapMode } from "../render/societyColors";
 import { TRAFFIC_COLOR } from "../render/TrafficLayer";
-import { GOV } from "../sim/society/params";
-import type { StandingLabel } from "../sim/society/reputation";
-import type { EventKind, Society, SocietyEvent } from "../sim/society/society";
+import { GOV, HEAD_TITLE } from "../hist/govern";
+import { dayOfYear, yearOfDay } from "../hist/calendar";
+import { standingIn, welcomeIn, type StandingLabel } from "../hist/liveState";
+import { WAR_OUTCOMES, type HistoryEvent, type HistoryEventKind } from "../hist/record";
 import { useTicker } from "./App";
 import { MerchantsSection, StandingLine } from "./FleetViews";
-import { ArtifactsTab, FactionsTab, HabitatAffairs, MarketTable, PlaguesTab } from "./IncidentViews";
-import { DisastersTab, HabitatLegend, PeopleTab, PolityLegend } from "./LegendViews";
-import { TimelineTab } from "./Timeline";
+import { FactionsTab, HabitatAffairs, MarketTable, MerchantsTab, PlaguesTab } from "./IncidentViews";
+import { TimelineTab, YearChart } from "./Timeline";
+import { fmtPop } from "./format";
 import type { UiState } from "./store";
-
-export const historyDone = (s: Society) => s.year >= s.config.historyYears;
-
-const fmtPop = (p: number) =>
-  p >= 1e9
-    ? `${(p / 1e9).toFixed(2)} bn`
-    : p >= 1e6
-      ? `${(p / 1e6).toFixed(1)} M`
-      : p >= 1e3
-        ? `${(p / 1e3).toFixed(1)} k`
-        : p.toFixed(0);
 
 const INDEX_LABEL = {
   industry: "Industry",
   agriculture: "Agriculture",
   culture: "Culture",
   finances: "Finances",
-  cooperation: "Cooperation",
   trade: "Trade",
 } as const;
 
@@ -52,7 +41,10 @@ function Bar({ label, value, testId }: { label: string; value: number; testId?: 
   );
 }
 
-/** Society section of the habitat panel: polity, settlement history, prosperity indices, market. */
+/**
+ * Society section of the habitat panel, from the live world: its realm and ruler, people, standing,
+ * current affairs, fortunes, prosperity indices, market and merchants, and its history up to today.
+ */
 export function SocietySection({
   game,
   id,
@@ -62,120 +54,144 @@ export function SocietySection({
   id: number;
   onFocus: (id: number) => void;
 }) {
-  const s = game.society;
+  useTicker(1);
+  const live = game.live;
+  const st = live?.state;
+  const view = live?.view;
   const h = game.world.habitats[id]!;
+  if (!live || !st || !view) return null;
+  const events = view.eventsAt(id, 10);
+
   if (h.type === "bauble") {
-    const opened = s.opened[id]!;
+    const b = view.baubleAt(id);
+    const opened = b >= 0 ? view.openingsOf(b).filter((d) => d <= st.day) : [];
     return (
       <section data-testid="bauble">
         <h3>Society</h3>
         <p className="hint">
-          {opened >= 0
-            ? `A cracked bauble, opened in year ${opened}. No one lives here; its field is spent.`
+          {opened.length
+            ? `A bauble opened ${opened.length === 1 ? "once" : `${opened.length} times`}, last in year ${yearOfDay(opened[opened.length - 1]!)}. No one lives here.`
             : "A sealed bauble. No one lives here; it opens on its own schedule, or to those who can crack it."}
         </p>
-        <EventList events={s.eventsOf(id).slice(-6).reverse()} onFocus={onFocus} />
-      </section>
-    );
-  }
-  if (!historyDone(s)) return null;
-  const year = Math.floor(s.yearAt(game.clock.t));
-  const events = s.eventsOf(id).slice(-10).reverse();
-
-  if (!s.isSettled(id)) {
-    return (
-      <section data-testid="society">
-        <h3>Society</h3>
-        <p className="hint">
-          {s.lost[id]
-            ? "Lost: a dead habitat, its people gone."
-            : "Uninhabited ruin from an earlier Occupation."}{" "}
-          Restored {Math.round(s.integrity[id]! * 100)} %, room for {fmtPop(s.capacity[id]!)} people.
-        </p>
-        <HabitatLegend game={game} id={id} onFocus={onFocus} />
         <EventList events={events} onFocus={onFocus} />
       </section>
     );
   }
 
-  const pol = s.polities[s.polity[id]!]!;
-  const allies = s.alliesOf(pol.id);
-  const wars = s.warsOf(pol.id);
-  const x = s.indices(id);
-  const founder = s.founder[id]!;
+  const owner = st.owner[id]!;
+  const fortunes = view.popSeries(id);
+  const fortuneChart = fortunes.values.some((v) => v > 0) && fortunes.years.length >= 3 && (
+    <div className="fortunes">
+      <YearChart
+        title="People, by year"
+        years={fortunes.years}
+        values={fortunes.values}
+        format={fmtPop}
+        marker={null}
+        onPick={(yr) => game.store.set({ historyView: yr, mapMode: "polity" })}
+        testId="fortunes"
+      />
+    </div>
+  );
+
+  if (owner < 0) {
+    return (
+      <section data-testid="society">
+        <h3>Society</h3>
+        <p className="hint">
+          {view.settlement(id) && view.settlement(id)!.day <= st.day
+            ? "Abandoned: its people gone."
+            : "Uninhabited ruin from an earlier Occupation."}{" "}
+          Restored {Math.round(st.integrity[id]! * 100)} %.
+        </p>
+        {fortuneChart}
+        <EventList events={events} onFocus={onFocus} />
+      </section>
+    );
+  }
+
+  const P = live.polity(owner);
+  const name = (p: number) => live.polity(p)?.name ?? view.index.polities[p]?.name ?? "?";
+  const settled = view.settlement(id);
+  const d = live.detail?.habitat === id ? live.detail : null;
+  const wars = (P?.wars ?? []).map((w) => view.index.wars[w]).filter((w) => w !== undefined);
   return (
     <section data-testid="society">
       <h3>Society</h3>
       <div className="polity-line">
-        <b data-testid="polity-name">{pol.name}</b>
+        <b data-testid="polity-name">{P?.name ?? name(owner)}</b>
         <span className="sub">
-          {GOV[pol.gov].label}
-          {pol.capital === id ? " · capital" : ""}
+          {P ? GOV[P.gov].label : ""}
+          {P?.capital === id ? " · capital" : ""}
         </span>
       </div>
-      <PolityLegend society={s} polity={pol} />
+      {P && P.ruler >= 0 && (
+        <p className="hint" data-testid="head">
+          {HEAD_TITLE[P.gov]} {view.personName(P.ruler)}
+          {P.regent >= 0 ? `, under the regent ${view.personName(P.regent)}` : ""}
+          {P.overlord >= 0 ? ` · vassal of the ${name(P.overlord)}` : ""}
+        </p>
+      )}
       <dl>
         <dt>Population</dt>
-        <dd>
-          {fmtPop(s.pop[id]!)} / {fmtPop(s.capacity[id]! * s.integrity[id]!)}
-        </dd>
+        <dd>{fmtPop(st.pop[id]!)}</dd>
         <dt>Restored</dt>
-        <dd>{Math.round(s.integrity[id]! * 100)} %</dd>
+        <dd>{Math.round(st.integrity[id]! * 100)} %</dd>
         <dt>Settled</dt>
         <dd>
-          {founder < 0
+          {settled === null || settled.day <= 0
             ? "cradle of the Occupation"
-            : `year ${s.settled[id]} (${year - s.settled[id]!} yr ago)`}
+            : `year ${yearOfDay(settled.day)} (${yearOfDay(st.day) - yearOfDay(settled.day)} yr ago)`}
         </dd>
-        {founder >= 0 && (
+        <dt>Loyalty</dt>
+        <dd>{Math.round(st.loyalty[id]! * 100)} %</dd>
+        {P && (
           <>
-            <dt>Founded from</dt>
+            <dt>Realm</dt>
             <dd>
-              <button className="link" onClick={() => onFocus(founder)}>
-                {game.world.habitats[founder]!.name}
-              </button>
+              {P.members} habitats · {fmtPop(P.population)} people · tax {Math.round(P.tax * 100)} %
+              {P.slavery ? " · slavery allowed" : ""}
             </dd>
           </>
         )}
-        <dt>Loyalty</dt>
-        <dd>{Math.round(s.loyalty[id]! * 100)} %</dd>
       </dl>
-      <p className="hint">
-        Your standing:{" "}
-        <StandingLine standing={game.reputation.standing(s, pol.id, game.clock.t)} testId="standing" />
-      </p>
-      {wars.length > 0 && (
-        <p className="warn" data-testid="at-war">
-          At war: {wars.map((w) => w.name).join(", ")}
+      {st.captain >= 0 && (
+        <p className="hint">
+          Your standing: <StandingLine standing={standingIn(st, owner)} testId="standing" />
+          {!welcomeIn(st, id) && <b className="warn"> · its ports refuse you</b>}
         </p>
       )}
-      {allies.length > 0 && (
-        <p className="hint">Allied with {allies.map((a) => s.polities[a]!.name).join(", ")}</p>
+      {wars.length > 0 && (
+        <p className="warn" data-testid="at-war">
+          At war: {wars.map((w) => w!.name).join(", ")}
+        </p>
       )}
+      {P && P.allies.length > 0 && <p className="hint">Allied with {P.allies.map(name).join(", ")}</p>}
       <HabitatAffairs game={game} id={id} onFocus={onFocus} />
-      <HabitatLegend game={game} id={id} onFocus={onFocus} />
+      {fortuneChart}
       <div className="ibars" data-testid="indices">
-        <Bar label="Prosperity" value={s.prosperity(id)} testId="prosperity" />
-        {(Object.keys(INDEX_LABEL) as (keyof typeof INDEX_LABEL)[]).map((k) => (
-          <Bar key={k} label={INDEX_LABEL[k]} value={x[k]} />
-        ))}
+        <Bar label="Prosperity" value={st.prosperity[id]!} testId="prosperity" />
+        {d &&
+          (Object.keys(INDEX_LABEL) as (keyof typeof INDEX_LABEL)[]).map((k) => (
+            <Bar key={k} label={INDEX_LABEL[k]} value={d.indices[k]} />
+          ))}
       </div>
-      <MarketTable society={s} id={id} />
+      <MarketTable game={game} id={id} />
       <MerchantsSection game={game} id={id} />
       <EventList events={events} onFocus={onFocus} />
     </section>
   );
 }
 
-function EventList({ events, onFocus }: { events: SocietyEvent[]; onFocus: (id: number) => void }) {
+function EventList({ events, onFocus }: { events: HistoryEvent[]; onFocus: (id: number) => void }) {
   if (events.length === 0) return null;
   return (
     <>
       <h4>History</h4>
-      <ul className="chron">
+      <ul className="chron" data-testid="habitat-events">
         {events.map((e, n) => (
           <li key={n} className={e.kind}>
-            <span className="yr">{e.year}</span>
+            <span className="yr">{yearOfDay(e.day)}</span>
             <button className="link" onClick={() => e.habitats[0] !== undefined && onFocus(e.habitats[0])}>
               {e.text}
             </button>
@@ -188,25 +204,21 @@ function EventList({ events, onFocus }: { events: SocietyEvent[]; onFocus: (id: 
 
 /** Map colour mode, its legend and traffic toggle (side panel). */
 export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
-  const s = game.society;
-  const ready = historyDone(s);
-  const viewYear = ui.mapMode === "polity" ? ui.historyView : null;
+  useTicker(1);
+  const live = game.live;
+  const st = live?.state ?? null;
+  const view = live?.view ?? null;
+  const ready = !!st;
+  const viewYear = ui.mapMode === "polity" && view ? ui.historyView : null;
   void ui.reachVersion;
-  const coloring = mapColoring(
-    ready || ui.mapMode === "reach" ? ui.mapMode : "type",
-    ready ? s : null,
-    [],
-    ui.selected,
-    {
-      viewYear,
-      reputation: game.reputation,
-      t: game.clock.t,
-      reach: game.reach,
-    },
-  );
+  const coloring = mapColoring(ready || ui.mapMode === "reach" ? ui.mapMode : "type", st, [], ui.selected, {
+    viewOwners: viewYear !== null ? view!.ownersOn(dayOfYear(viewYear)) : null,
+    names: (p) => live?.polity(p)?.name ?? view?.index.polities[p]?.name ?? "?",
+    reach: game.reach,
+  });
   const modes: [MapMode, string][] = [
     ["type", "Type"],
-    ["polity", "Polities"],
+    ["polity", "Realms"],
     ["prosperity", "Prosperity"],
     ["standing", "Standing"],
     ["plague", "Plague"],
@@ -247,7 +259,7 @@ export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
               </button>
             </li>
           )}
-          {ui.mapMode === "standing" && <li className="hint">How each polity regards you:</li>}
+          {ui.mapMode === "standing" && <li className="hint">How each realm regards you:</li>}
           {ui.mapMode === "reach" && (
             <li className="hint">
               Where your ship can go, sailing first, and how many refuelling stops it takes (an estimate; the
@@ -273,20 +285,14 @@ export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
           checked={ui.showTraffic}
           onChange={() => game.store.set({ showTraffic: !ui.showTraffic })}
         />
-        Sunjammer traffic
+        Traffic
       </label>
       {ui.showTraffic && (
         <div className="traffic-key">
-          {(["colony", "trade", "war", "rail"] as const).map((k) => (
+          {(["trade", "rail"] as const).map((k) => (
             <span key={k}>
               <i style={{ background: TRAFFIC_COLOR[k] }} />
-              {k === "colony"
-                ? "colonists"
-                : k === "trade"
-                  ? "trade"
-                  : k === "war"
-                    ? "war fleets"
-                    : "railgun food"}
+              {k === "trade" ? "merchants" : "railgun food"}
             </span>
           ))}
         </div>
@@ -295,50 +301,59 @@ export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
   );
 }
 
-/** Progress while the history of the Occupation is simulated at startup. */
+/** Progress while the world is brought from its last recorded keyframe to the start of the game. */
 export function HistoryOverlay({ game, ui }: { game: Game; ui: UiState }) {
-  const H = game.society.config.historyYears;
-  if (ui.historyYear >= H) return null;
+  useTicker(4);
+  void ui.liveVersion;
+  const live = game.live;
+  if (ui.liveMissing) return null;
+  if (live && (live.status === "ready" || live.status === "error")) return null;
+  const catching = live?.status === "catching-up";
   return (
     <div className="history-overlay panel" data-testid="history-progress">
       <div>
-        {ui.historySource === "loading" ? (
-          "Reading the chronicle of the Occupation…"
-        ) : (
+        {catching ? (
           <>
-            Simulating the Occupation: year <b>{ui.historyYear}</b> of {H}
+            Bringing the world to year <b>{game.start.year}</b>…
           </>
+        ) : (
+          "Reading the chronicle of the Occupation…"
         )}
       </div>
       <div className="propbar">
-        <div style={{ width: `${(ui.historyYear / H) * 100}%` }} />
+        <div style={{ width: `${Math.round((live?.progress ?? 0) * 100)}%` }} />
       </div>
-      <div className="hint">Cradles relearn the sails and spread across the ruins…</div>
+      <div className="hint">The clock waits until the world is ready.</div>
     </div>
   );
 }
 
-const KIND_LABEL: Partial<Record<EventKind, string>> = {
+const KIND_LABEL: Partial<Record<HistoryEventKind, string>> = {
   war: "Wars",
   peace: "Peace",
-  alliance: "Alliances",
+  diplomacy: "Diplomacy",
   secession: "Secessions",
-  independence: "New polities",
-  capture: "Captures",
-  catastrophe: "Catastrophes",
-  union: "Unions",
-  federation: "Federations",
+  independence: "New realms",
+  battle: "Battles",
+  siege: "Sieges",
+  annexation: "Annexations",
+  succession: "Successions",
+  coup: "Coups",
+  regency: "Regencies",
   faction: "Factions",
   plague: "Epidemics",
-  flare: "Solar flares",
+  storm: "Solar storms",
   collision: "Collisions",
-  famine: "Famines",
-  bauble: "Baubles cracked",
-  artifact: "Artifacts",
-  succession: "Successions",
+  relief: "Railgun relief",
+  crisis: "Crises",
+  faith: "Faiths",
+  reform: "Reforms",
+  captain: "Your captain",
 };
 
-/** Chronicle of the Occupation: polities, wars and history. */
+type ChronicleTab = "polities" | "wars" | "factions" | "plagues" | "merchants" | "timeline" | "events";
+
+/** Chronicle of the Occupation up to today: realms, wars, factions, epidemics, merchants and events. */
 export function ChroniclePanel({
   game,
   ui,
@@ -350,67 +365,64 @@ export function ChroniclePanel({
   onFocus: (id: number) => void;
   onClose: () => void;
 }) {
-  useTicker(2);
-  const s = game.society;
-  const [tab, setTab] = useState<
-    | "polities"
-    | "blocs"
-    | "wars"
-    | "factions"
-    | "plagues"
-    | "disasters"
-    | "artifacts"
-    | "people"
-    | "timeline"
-    | "events"
-  >("polities");
-  const [kind, setKind] = useState<EventKind | "all">("all");
-  if (!historyDone(s)) return null;
-  void ui.shipVersion;
-  const year = Math.floor(s.yearAt(game.clock.t));
-  const living = s.livingPolities().sort((a, b) => b.population - a.population);
+  useTicker(1);
+  const [tab, setTab] = useState<ChronicleTab>("polities");
+  const [kind, setKind] = useState<HistoryEventKind | "all">("all");
+  const live = game.live;
+  const st = live?.state;
+  const view = live?.view;
+  if (!live || !st || !view) return null;
+  void ui.liveVersion;
+  const year = yearOfDay(st.day);
+  const living = [...st.polities].sort((a, b) => b.population - a.population);
   let settled = 0;
-  for (let i = 0; i < s.n; i++) if (s.isSettled(i)) settled++;
-  const active = s.activeWars();
+  let people = 0;
+  for (let i = 0; i < st.owner.length; i++)
+    if (st.owner[i]! >= 0) {
+      settled++;
+      people += st.pop[i]!;
+    }
+  const name = (p: number) => live.polity(p)?.name ?? view.index.polities[p]?.name ?? "?";
+  const wars = view.index.wars.filter((w) => w.start <= st.day);
+  const active = wars.filter((w) => w.end < 0 || w.end > st.day);
   const showPolity = (p: number) => {
-    const cap = s.polities[p]!.capital;
+    const cap = live.polity(p)?.capital ?? -1;
     if (cap >= 0) {
       game.store.set({ mapMode: "polity" });
       onFocus(cap);
     }
   };
-  const events = s.events
-    .filter((e) => e.major && (kind === "all" || e.kind === kind))
-    .slice(-300)
-    .reverse();
+  const events =
+    tab === "events"
+      ? view
+          .eventsUntilNow(kind === "all" ? 300 : 5000)
+          .filter((e) => kind === "all" || e.kind === kind)
+          .slice(0, 300)
+      : [];
+  const tabs: [ChronicleTab, string][] = [
+    ["polities", `Realms (${living.length})`],
+    ["wars", `Wars (${active.length})`],
+    ["factions", `Factions (${st.factions.length})`],
+    ["plagues", "Epidemics"],
+    ["merchants", `Merchants (${st.ships.length})`],
+    ["timeline", "Timeline"],
+    ["events", "History"],
+  ];
 
   return (
     <div className="chronicle panel" data-testid="chronicle">
       <div className="plan-header">
         <h3>Chronicle of the Occupation</h3>
         <span className="sub">
-          Year {year} · {fmtPop(s.totalPopulation())} people · {settled.toLocaleString()} habitats settled ·{" "}
-          {living.length} polities · {active.length} wars
+          Year {year} · {fmtPop(people)} people · {settled.toLocaleString()} habitats settled ·{" "}
+          {living.length} realms · {active.length} wars
         </span>
         <button className="close" onClick={onClose} title="Close (H)">
           ✕
         </button>
       </div>
       <div className="tabs" role="tablist">
-        {(
-          [
-            "polities",
-            "blocs",
-            "wars",
-            "factions",
-            "plagues",
-            "disasters",
-            "artifacts",
-            "people",
-            "timeline",
-            "events",
-          ] as const
-        ).map((t) => (
+        {tabs.map(([t, label]) => (
           <button
             key={t}
             role="tab"
@@ -419,25 +431,7 @@ export function ChroniclePanel({
             onClick={() => setTab(t)}
             data-testid={`tab-${t}`}
           >
-            {t === "polities"
-              ? `Polities (${living.length})`
-              : t === "blocs"
-                ? "Blocs"
-                : t === "wars"
-                  ? `Wars (${s.wars.length})`
-                  : t === "factions"
-                    ? `Factions (${s.livingFactions().length})`
-                    : t === "plagues"
-                      ? `Epidemics (${s.epidemics.length})`
-                      : t === "disasters"
-                        ? "Disasters"
-                        : t === "people"
-                          ? `People (${s.figures.length.toLocaleString()})`
-                          : t === "artifacts"
-                            ? `Artifacts (${s.artifacts.length})`
-                            : t === "timeline"
-                              ? "Timeline"
-                              : "History"}
+            {label}
           </button>
         ))}
       </div>
@@ -446,54 +440,46 @@ export function ChroniclePanel({
         <table className="plan-table chron-table" data-testid="polities">
           <thead>
             <tr>
-              <th>Polity</th>
+              <th>Realm</th>
               <th>Government</th>
               <th className="num-cell">Habitats</th>
               <th className="num-cell">Population</th>
               <th className="num-cell">Founded</th>
               <th>Allies</th>
-              <th className="num-cell" title="Ill repute from wars started, alliances broken and conquests">
-                Infamy
-              </th>
-              <th>Your standing</th>
+              {st.captain >= 0 && <th>Your standing</th>}
               <th>At war</th>
             </tr>
           </thead>
           <tbody>
-            {living.slice(0, 120).map((p) => {
-              const wars = s.warsOf(p.id);
-              return (
-                <tr key={p.id} className="clickable" onClick={() => showPolity(p.id)}>
+            {living.slice(0, 120).map((p) => (
+              <tr key={p.id} className="clickable" onClick={() => showPolity(p.id)}>
+                <td>
+                  {p.name}
+                  {p.overlord >= 0 ? <span className="sub"> (vassal)</span> : null}
+                </td>
+                <td className="sub">{GOV[p.gov].label}</td>
+                <td className="num-cell">{p.members}</td>
+                <td className="num-cell">{fmtPop(p.population)}</td>
+                <td className="num-cell">{yearOfDay(p.founded)}</td>
+                <td>{p.allies.length || ""}</td>
+                {st.captain >= 0 && (
                   <td>
-                    {p.name}
-                    {s.polityEpithet(p) ? <span className="sub"> {s.polityEpithet(p)}</span> : null}
+                    <StandingLabelCell label={standingIn(st, p.id).label} />
                   </td>
-                  <td className="sub">{GOV[p.gov].label}</td>
-                  <td className="num-cell">{p.members}</td>
-                  <td className="num-cell">{fmtPop(p.population)}</td>
-                  <td className="num-cell">{p.founded}</td>
-                  <td>{s.alliesOf(p.id).length || ""}</td>
-                  <td className="num-cell">{p.infamy >= 0.05 ? p.infamy.toFixed(2) : ""}</td>
-                  <td>
-                    <StandingLabelCell label={game.reputation.standing(s, p.id, game.clock.t).label} />
-                  </td>
-                  <td className={wars.length ? "warn" : ""}>{wars.map((w) => w.name).join(", ")}</td>
-                </tr>
-              );
-            })}
+                )}
+                <td className={p.wars.length ? "warn" : ""}>
+                  {p.wars.map((w) => view.index.wars[w]?.name ?? "").join(", ")}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       )}
 
-      {tab === "blocs" && <BlocsTab game={game} onPolity={showPolity} />}
-
       {tab === "timeline" && <TimelineTab game={game} ui={ui} />}
-
       {tab === "factions" && <FactionsTab game={game} onFocus={onFocus} />}
       {tab === "plagues" && <PlaguesTab game={game} onFocus={onFocus} />}
-      {tab === "artifacts" && <ArtifactsTab game={game} onFocus={onFocus} />}
-      {tab === "people" && <PeopleTab game={game} onFocus={onFocus} />}
-      {tab === "disasters" && <DisastersTab game={game} onFocus={onFocus} />}
+      {tab === "merchants" && <MerchantsTab game={game} />}
 
       {tab === "wars" && (
         <table className="plan-table chron-table" data-testid="wars">
@@ -504,32 +490,31 @@ export function ChroniclePanel({
               <th>Attackers</th>
               <th>Defenders</th>
               <th>Cause</th>
-              <th className="num-cell">Captured</th>
-              <th className="num-cell">Dead</th>
+              <th className="num-cell">Battles</th>
+              <th className="num-cell">Taken</th>
               <th>Outcome</th>
             </tr>
           </thead>
           <tbody>
-            {[...s.wars]
+            {[...wars]
               .reverse()
               .slice(0, 200)
               .map((w) => {
+                const on = w.end < 0 || w.end > st.day;
                 const side = (ps: number[]) =>
-                  ps.length === 0
-                    ? "—"
-                    : `${s.polities[ps[0]!]!.name}${ps.length > 1 ? ` +${ps.length - 1}` : ""}`;
+                  ps.length === 0 ? "—" : `${name(ps[0]!)}${ps.length > 1 ? ` +${ps.length - 1}` : ""}`;
                 return (
-                  <tr key={w.id} className={w.end === null ? "active" : ""}>
+                  <tr key={w.id} className={on ? "active" : ""}>
                     <td>{w.name}</td>
                     <td className="num-cell">
-                      {w.start}–{w.end ?? "now"}
+                      {yearOfDay(w.start)}–{on ? "now" : yearOfDay(w.end)}
                     </td>
-                    <td>{side(w.attackers)}</td>
-                    <td>{side(w.defenders)}</td>
+                    <td>{side(w.sideA)}</td>
+                    <td>{side(w.sideD)}</td>
                     <td className="sub">{w.cause}</td>
-                    <td className="num-cell">{w.captured}</td>
-                    <td className="num-cell">{fmtPop(w.casualties)}</td>
-                    <td className={w.end === null ? "warn" : "sub"}>{w.outcome ?? "ongoing"}</td>
+                    <td className="num-cell">{w.battles}</td>
+                    <td className="num-cell">{w.takenA + w.takenD}</td>
+                    <td className={on ? "warn" : "sub"}>{on ? "goes on" : WAR_OUTCOMES[w.outcome]}</td>
                   </tr>
                 );
               })}
@@ -541,8 +526,8 @@ export function ChroniclePanel({
         <>
           <label className="horizon">
             Show
-            <select value={kind} onChange={(e) => setKind(e.target.value as EventKind | "all")}>
-              <option value="all">All major events</option>
+            <select value={kind} onChange={(e) => setKind(e.target.value as HistoryEventKind | "all")}>
+              <option value="all">All events</option>
               {Object.entries(KIND_LABEL).map(([k, l]) => (
                 <option key={k} value={k}>
                   {l}
@@ -553,7 +538,7 @@ export function ChroniclePanel({
           <ul className="chron long" data-testid="events">
             {events.map((e, n) => (
               <li key={n} className={e.kind}>
-                <span className="yr">{e.year}</span>
+                <span className="yr">{yearOfDay(e.day)}</span>
                 <button
                   className="link"
                   onClick={() => e.habitats[0] !== undefined && e.habitats[0] >= 0 && onFocus(e.habitats[0])}
@@ -571,60 +556,4 @@ export function ChroniclePanel({
 
 function StandingLabelCell({ label }: { label: StandingLabel }) {
   return <span className={`standing standing-${label.toLowerCase()}`}>{label}</span>;
-}
-
-/**
- * Alliance blocs ("communities"): groups of three or more polities joined by alliances, with their
- * combined weight and how much their members trust one another.
- */
-function BlocsTab({ game, onPolity }: { game: Game; onPolity: (p: number) => void }) {
-  const s = game.society;
-  const blocs = s.blocs();
-  if (blocs.length === 0)
-    return <p className="hint">No alliance bloc of three or more polities stands today.</p>;
-  return (
-    <table className="plan-table chron-table" data-testid="blocs">
-      <thead>
-        <tr>
-          <th>Bloc</th>
-          <th className="num-cell">Members</th>
-          <th className="num-cell">Habitats</th>
-          <th className="num-cell">Population</th>
-          <th className="num-cell" title="Mean trust between members">
-            Trust
-          </th>
-          <th>Polities</th>
-        </tr>
-      </thead>
-      <tbody>
-        {blocs.slice(0, 60).map((b) => {
-          const ps = b.map((id) => s.polities[id]!);
-          let trust = 0;
-          let pairs = 0;
-          for (const a of b)
-            for (const c of b)
-              if (a !== c) {
-                trust += s.trustOf(a, c);
-                pairs++;
-              }
-          return (
-            <tr key={b[0]} className="clickable" onClick={() => onPolity(b[0]!)}>
-              <td>Bloc of the {ps[0]!.name}</td>
-              <td className="num-cell">{b.length}</td>
-              <td className="num-cell">{ps.reduce((x, p) => x + p.members, 0)}</td>
-              <td className="num-cell">{fmtPop(ps.reduce((x, p) => x + p.population, 0))}</td>
-              <td className="num-cell">{Math.round((trust / Math.max(pairs, 1)) * 100)} %</td>
-              <td className="sub">
-                {ps
-                  .slice(0, 4)
-                  .map((p) => p.name)
-                  .join(", ")}
-                {ps.length > 4 ? ` +${ps.length - 4}` : ""}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
 }

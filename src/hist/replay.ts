@@ -1,8 +1,9 @@
 import { DAY, SUN_GM } from "../sim/constants";
 import { propagateKepler } from "../sim/ship/universal";
 import type { Vec3 } from "../sim/ship/vec";
-import { FAMILY, GIVEN, HEAD_TITLE } from "../sim/society/chronicle";
-import type { Government } from "../sim/society/params";
+import { HEAD_TITLE } from "./govern";
+import { FAMILY, GIVEN } from "./names";
+import type { Government } from "./govern";
 import { DAYS_PER_YEAR, tOfDay, yearOfDay } from "./calendar";
 import { EPITHETS, FATES, TRAITS } from "./people";
 import {
@@ -203,6 +204,41 @@ export class HistoryReplay {
   population(h: number): number {
     const y = Math.min(this.year, this.index.years);
     return decodePop(this.data.arrays.popYear[y * this.index.count + h]!);
+  }
+
+  /** Population of a habitat at the start of each year up to the current day (every `step` years). */
+  popSeries(h: number, step = 5): { years: number[]; values: number[] } {
+    const a = this.data.arrays.popYear;
+    const n = this.index.count;
+    const last = Math.min(this.year, Math.floor(a.length / n) - 1);
+    const years: number[] = [];
+    const values: number[] = [];
+    const push = (y: number) => {
+      years.push(y);
+      values.push(decodePop(a[y * n + h]!));
+    };
+    for (let y = 0; y <= last; y += step) push(y);
+    if (last >= 0 && years[years.length - 1] !== last) push(last);
+    return { years, values };
+  }
+
+  /** Owner of every habitat on a day (from the snapshots and the log; the replay itself is untouched). */
+  ownersOn(day: number): Int32Array {
+    const d = Math.min(Math.max(Math.floor(day), 0), Math.floor(this.days));
+    const s = this.snaps[Math.min(Math.floor(d / SNAP_DAYS), this.snaps.length - 1)]!;
+    const out = s.owners.slice();
+    const log = this.data.arrays.ownerLog;
+    for (let p = s.ptr; p < log.length && log[p]! <= d; p += 3) out[log[p + 1]!] = log[p + 2]!;
+    return out;
+  }
+
+  /** Events about a habitat up to the current day, newest first. */
+  eventsAt(h: number, limit = 10): HistoryEvent[] {
+    const out: HistoryEvent[] = [];
+    const ev = this.index.events;
+    for (let k = ev.length - 1; k >= 0 && out.length < limit; k--)
+      if (ev[k]!.day <= this.day && ev[k]!.habitats.includes(h)) out.push(ev[k]!);
+    return out;
   }
 
   /** Day a habitat was first settled, and by whom (null: never in the record). */

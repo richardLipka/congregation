@@ -5,16 +5,16 @@ import { perifocalBasis } from "../sim/kepler";
 import { NameGenerator } from "../sim/names";
 import { Rng } from "../sim/rng";
 import { STARTER_SHIP, type ShipSpec } from "../sim/ship/spec";
-import { GOV, GOVERNMENTS, type Government } from "../sim/society/params";
-import { worldCheck } from "../sim/society/society";
+import { GOV, GOVERNMENTS, type Government } from "./govern";
 import { DAYS_PER_YEAR, HISTORY_YEARS, MONTH_DAYS, tOfDay, yearOfDay } from "./calendar";
-import { council, death, foundCourt, partnersOf, peopleYear, type Goal } from "./council";
+import { council, crown, death, foundCourt, partnersOf, peopleYear, type Goal } from "./council";
 import { Lanes } from "./lanes";
 import { HIST } from "./params";
-import { People, T } from "./people";
+import { O, People, T } from "./people";
 import { EventQueue } from "./queue";
 import {
   DIPLO,
+  worldCheck,
   HISTORY_FORMAT,
   encodeLane,
   encodePop,
@@ -42,6 +42,11 @@ import { Faiths, colonistsFaith, cults, faithMonth, faithYear, firstFaiths } fro
 import { Guilds, guildYear } from "./guilds";
 import { Outlaws, bandMonth, outlawYear } from "./outlaws";
 import { Scholars, scholarYear } from "./scholars";
+import { Market, marketDay, marketMonth, marketYear } from "./market";
+import { Factions, G, aggrieve, factionYear, grievanceMonth } from "./factions";
+import { collisionYear, railRelief } from "./incidents";
+import { blockadeHolds, cutOff, vassalYear } from "./court";
+import { Reputation, noteRefusals } from "./reputation";
 import { declareWar, fleetArrives, siegeMonth, warMonth, type Fleet, type War } from "./war";
 
 /**
@@ -137,6 +142,22 @@ export interface Polity {
   raidedDay: number;
   raidedBy: number;
   slaverDay: number;
+  /** Regent ruling for a child (person, −1: none). */
+  regent: number;
+  /** Overlord of a vassal (−1: none), since when, and the vassals a realm holds (court.ts). */
+  overlord: number;
+  vassalSince: number;
+  vassals: number;
+  /** Last reform of the government; the law on slavery (−1: as the faith says, 0 allowed, 1 outlawed) and when it was set. */
+  reformDay: number;
+  slavery: number;
+  slaveryDay: number;
+  /** Research commissioned (RESEARCH index, −1: none) and when it ends. */
+  research: number;
+  researchDue: number;
+  /** Last blockade laid and last sabotage tried. */
+  blockadeDay: number;
+  sabotageDay: number;
 }
 
 type EngineEvent =
@@ -183,7 +204,7 @@ export class HistoryEngine {
   readonly tradeShare: Float64Array;
   /** Trade and food imports gathered since the habitat's last update. */
   private readonly tradeAcc: Float64Array;
-  private readonly foodAcc: Float64Array;
+  readonly foodAcc: Float64Array;
   /** Index of the habitat in its polity's member list. */
   readonly memberAt: Int32Array;
   private readonly inbound: Uint8Array;
@@ -191,7 +212,7 @@ export class HistoryEngine {
   readonly settleable: Uint8Array;
   private readonly normal: Float64Array;
   private readonly vCirc: Float64Array;
-  private readonly a: Float64Array;
+  readonly a: Float64Array;
   private readonly retryDay: Int32Array;
   private readonly hardUntil: Int32Array;
   private readonly free: Int32Array;
@@ -208,7 +229,12 @@ export class HistoryEngine {
   readonly guilds: Guilds;
   readonly outlaws = new Outlaws();
   readonly scholars: Scholars;
+  readonly market: Market;
+  readonly factions: Factions;
   readonly blightUntil: Int32Array;
+  /** Blockades (court.ts): until a day, and by which realm. */
+  readonly blockadeUntil: Int32Array;
+  readonly blockadeBy: Int32Array;
   readonly blightLog: number[] = [];
   /** Radio log: day, polity, 1 (gained transmitters) or 0 (lost them). */
   readonly radioLog: number[] = [];
@@ -232,6 +258,11 @@ export class HistoryEngine {
   readonly reigns: number[] = [];
   /** Diplomacy: day, kind (DIPLO), polity a, polity b. */
   readonly diplo: number[] = [];
+  /** Acts of courts: day, kind (COURT_LOG), polity, a, b, c. */
+  readonly courtLog: number[] = [];
+  /** Railgun relief of the last year: day, from, to, people fed; hungry habitats noted this year. */
+  readonly rail: number[] = [];
+  readonly reliefNoted = new Set<number>();
   /** Wars, fleets (all, and those still out) and battles (12 numbers each, see record.ts). */
   readonly wars: War[] = [];
   readonly fleets: Fleet[] = [];
@@ -251,6 +282,8 @@ export class HistoryEngine {
   logBase: Record<string, number> = {};
   /** The player's captain (a person), once a live game has begun (−1: none). */
   captain = NONE;
+  /** The captain's standing with the realms (reputation.ts), in a live game. */
+  reputation: Reputation | null = null;
   private readonly voyages: VoyageLog = {
     kind: [],
     from: [],
@@ -271,6 +304,7 @@ export class HistoryEngine {
   readonly names: NameGenerator;
   private readonly spec: ShipSpec = STARTER_SHIP;
   readonly counters = {
+    collisions: 0,
     sent: 0,
     noTarget: 0,
     noPlan: 0,
@@ -404,10 +438,14 @@ export class HistoryEngine {
     this.laneYear = new Float64Array(this.lanes.count);
     this.transfers = new TransferService(eph, this.days);
     this.blightUntil = new Int32Array(n).fill(NONE);
+    this.blockadeUntil = new Int32Array(n).fill(NONE);
+    this.blockadeBy = new Int32Array(n).fill(NONE);
     this.baubles = new Baubles(this, this.config.seed);
     this.faiths = new Faiths(n);
     this.guilds = new Guilds(n);
     this.scholars = new Scholars(n);
+    this.market = new Market(this);
+    this.factions = new Factions(n);
     this.landCradles();
     this.recordYear(0);
   }
@@ -428,6 +466,8 @@ export class HistoryEngine {
     const d = this.day;
     for (let e = this.queue.popDue(d); e; e = this.queue.popDue(d)) this.handle(e);
     baubleDay(this);
+    marketDay(this);
+    if (this.reputation && d % MONTH_DAYS === 0) noteRefusals(this);
     for (let i = d % MONTH_DAYS; i < this.n; i += MONTH_DAYS) {
       this.habitatMonth(i);
       if (this.owner[i]! >= 0) faithMonth(this, i);
@@ -564,6 +604,17 @@ export class HistoryEngine {
       raidedDay: -1e9,
       raidedBy: NONE,
       slaverDay: -1e9,
+      regent: NONE,
+      overlord: NONE,
+      vassalSince: -1,
+      vassals: 0,
+      reformDay: -1e9,
+      slavery: NONE,
+      slaveryDay: -1e9,
+      research: NONE,
+      researchDue: 0,
+      blockadeDay: -1e9,
+      sabotageDay: -1e9,
     };
     this.polities.push(p);
     return p;
@@ -609,6 +660,15 @@ export class HistoryEngine {
     }
   }
 
+  /** Someone loses an office: they keep the ruler's if they still rule another living realm. */
+  vacate(x: number): void {
+    const rules = this.polities.find((q) => q.ended < 0 && q.ruler === x);
+    if (rules) {
+      this.people.office[x] = O.ruler;
+      this.people.polity[x] = rules.id;
+    } else this.people.office[x] = O.none;
+  }
+
   endPolity(p: Polity): void {
     if (p.ended >= 0) return;
     p.ended = this.day;
@@ -623,9 +683,11 @@ export class HistoryEngine {
       o.embargo.delete(p.id);
     }
     if (p.reignRow >= 0) this.closeReign(p, 4);
-    // The court goes into exile with no office.
-    for (const x of [p.ruler, p.heir, ...p.seats]) if (x >= 0) this.people.office[x] = 0;
-    p.ruler = p.heir = NONE;
+    // The court goes into exile with no office (a ruler who wears another crown keeps it).
+    const ruler = p.ruler;
+    p.ruler = NONE;
+    for (const x of [ruler, p.heir, ...p.seats]) if (x >= 0) this.vacate(x);
+    p.heir = NONE;
     p.seats.fill(NONE);
   }
 
@@ -963,6 +1025,7 @@ export class HistoryEngine {
     }
     const x = this.people.create(this.day, r.range(25, 45), home, pol, parent);
     this.captain = x;
+    this.reputation = new Reputation(x);
     this.event(
       "reign",
       `${this.people.name(x)} takes command of a ship at ${this.hname(home)}${p ? `, sworn to the ${p.name}` : ""}`,
@@ -1070,7 +1133,8 @@ export class HistoryEngine {
     );
     // 3. Food and people.
     const relief = p.reliefUntil > day ? 0.4 : 0;
-    const fEff = Math.min(1.2, f + Math.min(fi, 0.8) + relief);
+    const rail = railRelief(this, i, f + Math.min(fi, 0.8) + relief);
+    const fEff = Math.min(1.2, f + Math.min(fi, 0.8) + relief + rail);
     const K = this.capacity[i]! * this.integrity[i]! * Math.min(1, fEff);
     let n = this.pop[i]!;
     if (n < K) n += P.growthRate * (0.6 + 0.4 * Cu) * n * (1 - n / K) * dt;
@@ -1078,6 +1142,7 @@ export class HistoryEngine {
       const loss = Math.min(n, P.overshootLoss * (n - K) * dt + (K < 1 ? n * 0.5 * dt : 0));
       if (fEff < 1 && n > 0) {
         this.unrest[i] = this.unrest[i]! + (4 * loss) / n;
+        aggrieve(this, i, (6 * loss) / n, G.famine);
         this.year.famine += loss;
       }
       n -= loss;
@@ -1116,6 +1181,8 @@ export class HistoryEngine {
       this.loyalty[i] =
         this.loyalty[i]! + P.loyaltyRate * dt * (Math.min(1, Math.max(0, lT)) - this.loyalty[i]!);
     }
+
+    grievanceMonth(this, i, dt, p.tax);
 
     // 7. Crises.
     if (r.next() < P.hydroChance * dt * (1.5 - Cu)) {
@@ -1170,7 +1237,9 @@ export class HistoryEngine {
     }
 
     // 10. Trade along the habitat's lanes (none while besieged or quarantined).
-    if (this.besieged[i]! < 0 && !this.quarantined(i)) this.trade(i, dt);
+    if (this.blockadeUntil[i]! > day) blockadeHolds(this, i);
+    if (!cutOff(this, i)) this.trade(i, dt);
+    marketMonth(this, i, fi);
   }
 
   private trade(i: number, dt: number): void {
@@ -1181,7 +1250,7 @@ export class HistoryEngine {
       const k = L.ownList[s]!;
       const j = L.b[k]!;
       const pj = this.owner[j]!;
-      if (pj === NONE || this.besieged[j]! >= 0 || this.quarantined(j)) continue;
+      if (pj === NONE || cutOff(this, j)) continue;
       const Yi = this.pop[i]! * this.yieldOf(i);
       const Yj = this.pop[j]! * this.yieldOf(j);
       if (Yi <= 0 || Yj <= 0) continue;
@@ -1232,12 +1301,18 @@ export class HistoryEngine {
   }
 
   /** A habitat breaks away, with fellow habitats along its lanes that are as disloyal. */
-  secede(i: number, peaceful = false): void {
+  secede(
+    i: number,
+    peaceful = false,
+    given?: { group: number[]; leader: number; why: string },
+  ): Polity | null {
     const old = this.owner[i]!;
+    if (old < 0) return null;
     const o = this.polities[old]!;
-    const group = [i];
+    const group = given ? given.group.filter((h) => this.owner[h] === old && h !== o.capital) : [i];
+    if (!group.length) return null;
     const seen = new Set(group);
-    for (let q = 0; q < group.length && group.length < 12; q++) {
+    for (let q = 0; q < group.length && group.length < 12 && !given; q++) {
       const h = group[q]!;
       for (let s = this.lanes.start[h]!; s < this.lanes.start[h + 1]!; s++) {
         const j = this.lanes.other(this.lanes.list[s]!, h);
@@ -1246,20 +1321,22 @@ export class HistoryEngine {
         if (this.owner[j] === old && j !== o.capital && this.loyalty[j]! < 0.35) group.push(j);
       }
     }
-    const p = this.newPolity(i, old);
+    const seat = group.includes(i) ? i : group[0]!;
+    const p = this.newPolity(seat, old);
     for (const h of group) {
       this.setOwner(h, p.id);
       this.loyalty[h] = 0.7;
       this.unrest[h] = this.unrest[h]! * 0.5;
     }
-    foundCourt(this, p, i);
+    if (given && given.leader >= 0) crown(this, p, given.leader, 0.5);
+    else foundCourt(this, p, seat);
     this.diplo.push(this.day, DIPLO.secession, old, p.id);
     if (o.ruler >= 0 && p.ruler >= 0) this.people.remember(o.ruler, p.ruler, "insulted", this.day);
     this.event(
       "secession",
       group.length > 1
-        ? `${this.hname(i)} and ${group.length - 1} more habitats break away from the ${o.name} as the ${p.name}`
-        : `${this.hname(i)} breaks away from the ${o.name} as the ${p.name}`,
+        ? `${given ? `Led by ${given.why}, ` : ""}${this.hname(seat)} and ${group.length - 1} more habitats break away from the ${o.name} as the ${p.name}`
+        : `${given ? `Led by ${given.why}, ` : ""}${this.hname(seat)} breaks away from the ${o.name} as the ${p.name}`,
       group.slice(0, 8),
       [p.id, old],
       [p.ruler],
@@ -1273,6 +1350,7 @@ export class HistoryEngine {
       this.rng.next() < HIST.secessionWar
     )
       declareWar(this, o, p, "secession");
+    return p;
   }
 
   /** A war fleet sails on a real transfer; returns its arrival day, or null if no transfer reaches. */
@@ -1360,6 +1438,10 @@ export class HistoryEngine {
     guildYear(this);
     outlawYear(this);
     scholarYear(this);
+    marketYear(this);
+    factionYear(this);
+    vassalYear(this);
+    collisionYear(this);
     // What realms assume of a navy they have no news of: the system's ships per habitat.
     {
       let ships = 0;
@@ -1385,6 +1467,7 @@ export class HistoryEngine {
         this.integrity[i] = this.integrity[i]! * (1 - d);
         this.pop[i] = this.pop[i]! * (1 - 0.3 * d);
         if (d > 0.1) hit++;
+        if (d > 0.05) aggrieve(this, i, 2 * d, G.flare);
       }
       if (s > 0.08)
         this.event(
@@ -1456,7 +1539,11 @@ export class HistoryEngine {
       plagueDeaths: Math.round(this.year.plagueDeaths),
       sick: this.plagues.active.size,
       mapped: this.baubles ? this.baubles.mappedDay.filter((d) => d >= 0).length : 0,
+      merchants: this.market ? this.market.ships.length : 0,
+      merchantVoyages: this.market ? this.market.year.voyages : 0,
+      merchantFood: this.market ? Math.round(this.market.year.food) : 0,
     });
+    if (this.market) this.market.year = { voyages: 0, food: 0, profit: 0, wrecks: 0 };
     this.year = this.blankYear();
   }
 
@@ -1514,6 +1601,7 @@ export class HistoryEngine {
       guildLog: Int32Array.from(this.guilds.log),
       raidLog: Int32Array.from(this.outlaws.log),
       scholarLog: Int32Array.from(this.scholars.log),
+      courtLog: Int32Array.from(this.courtLog),
     });
     const wars: WarRecord[] = this.wars.map((w) => ({
       id: w.id,
@@ -1632,6 +1720,20 @@ export class HistoryEngine {
         goal: a.goal,
         temper: a.temper,
         cult: a.cult,
+      })),
+      factions: this.factions.list.map((f) => ({
+        id: f.id,
+        name: f.name,
+        polity: f.polity,
+        seat: f.seat,
+        cause: f.cause,
+        founded: f.founded,
+        ended: f.ended,
+        outcome: f.outcome,
+        peak: f.peak,
+        sponsor: f.sponsor,
+        leader: f.leader,
+        became: f.became,
       })),
       events: this.events,
       stats: this.stats,

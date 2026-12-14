@@ -3,11 +3,14 @@ import { expect, test } from "@playwright/test";
 type Hook = {
   __congregation: {
     world: { habitats: { id: number; type: string; elements: { a: number; i: number } }[] };
-    ship: { dockedAt: number | null; autopilot: object | null; events: { text: string }[] };
+    ship: {
+      dockedAt: number | null;
+      autopilot: object | null;
+      events: { text: string }[];
+      dockGuard: ((id: number, t: number) => string | null) | null;
+    };
     store: { set(p: object): void; get(): { paused: boolean } };
     clock: { t: number };
-    society: unknown;
-    reputation: { canDock(s: unknown, id: number, t: number): boolean };
   };
   __congregationMap: { focusShip(): void; overview(): void; distance: number; pitch: number };
 };
@@ -30,9 +33,7 @@ test("navigation computer: plan a transfer, engage the autopilot, arrive and doc
       // A port that will let us in (polities at war with our flag refuse docking).
       .filter(
         (h) =>
-          h.type === "swallower" &&
-          Math.abs(h.elements.i) < 0.02 &&
-          g.reputation.canDock(g.society, h.id, g.clock.t),
+          h.type === "swallower" && Math.abs(h.elements.i) < 0.02 && !g.ship.dockGuard?.(h.id, g.clock.t),
       )
       .sort((a, b) => Math.abs(a.elements.a - 1.3 * AU) - Math.abs(b.elements.a - 1.3 * AU))[0]!;
     g.store.set({ selected: t.id });
@@ -111,7 +112,8 @@ test("reach map and a voyage through refuelling stops", async ({ page }) => {
   // The navigation computer plans the first leg, sailing first.
   await page.getByTestId("open-nav").click();
   await expect(page.getByTestId("nav-mode")).toHaveValue("sail");
-  await expect(page.getByTestId("routes")).toContainText("rendezvous", { timeout: 30_000 });
+  // The default world's record loads at the same time: allow for a busy runner.
+  await expect(page.getByTestId("routes")).toContainText("rendezvous", { timeout: 120_000 });
   await expect(page.getByTestId("routes")).toContainText("Least propellant");
   await page.screenshot({ path: "test-results/reach-voyage.png" });
   expect(errors).toEqual([]);

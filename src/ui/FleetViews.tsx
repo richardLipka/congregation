@@ -1,15 +1,15 @@
 import type { Game } from "../game";
 import { TRAFFIC_COLOR } from "../render/TrafficLayer";
-import { DAY } from "../sim/constants";
-import { formatDuration, formatSimTime } from "../sim/time";
-import { CATEGORY_LABEL, GOODS } from "../sim/society/goods";
-import type { Standing } from "../sim/society/reputation";
+import { formatHistoryDate } from "../hist/calendar";
+import { CATEGORY_LABEL, GOODS } from "../hist/goods";
+import { standingIn, type LiveShip } from "../hist/liveState";
+import type { Standing } from "../hist/reputation";
 import { useTicker } from "./App";
 import type { UiState } from "./store";
 
 const money = (x: number) => `${x < 0 ? "−" : ""}${Math.round(Math.abs(x) / 1000).toLocaleString()} k`;
 
-/** The player's standing with a polity, as a compact line with trust and suspicion. */
+/** The captain's standing with a realm, as a compact line with trust and suspicion. */
 export function StandingLine({ standing, testId }: { standing: Standing; testId?: string }) {
   return (
     <span className={`standing standing-${standing.label.toLowerCase()}`} data-testid={testId}>
@@ -19,16 +19,16 @@ export function StandingLine({ standing, testId }: { standing: Standing; testId?
   );
 }
 
-/** Merchant ships docked at or bound for a habitat. */
+/** Merchant ships of the live world docked at or bound for a habitat. */
 export function MerchantsSection({ game, id }: { game: Game; id: number }) {
-  const fleet = game.fleet;
-  if (!fleet) return null;
-  const docked = fleet.ships.filter((s) => s.at === id);
-  const inbound = fleet.ships.filter((s) => s.voyage?.to === id);
+  const ships = game.live?.state?.ships;
+  if (!ships) return null;
+  const docked = ships.filter((s) => s.at === id);
+  const inbound = ships.filter((s) => s.at < 0 && s.to === id);
   if (docked.length === 0 && inbound.length === 0) return null;
   const pick = (ship: number) => game.store.set({ selectedShip: ship, selected: null });
-  const list = (ships: typeof docked) =>
-    ships.slice(0, 4).map((s, k) => (
+  const list = (xs: LiveShip[]) =>
+    xs.slice(0, 4).map((s, k) => (
       <span key={s.id}>
         {k > 0 && ", "}
         <button className="link" onClick={() => pick(s.id)}>
@@ -64,20 +64,20 @@ export function ShipInfoPanel({
   ui: UiState;
   onFocus: (id: number) => void;
 }) {
-  useTicker(4);
-  const ship = game.fleet?.ships[ui.selectedShip!];
-  if (!ship) return null;
-  const soc = game.society;
+  useTicker(2);
+  const st = game.live?.state;
+  const ship = st?.ships.find((s) => s.id === ui.selectedShip);
+  if (!st || !ship) return null;
   const hs = game.world.habitats;
-  const pol = ship.polity >= 0 ? soc.polities[ship.polity] : undefined;
-  const v = ship.voyage;
-  const t = game.clock.t;
+  const pol = game.live!.polity(ship.polity);
+  const sailing = ship.at < 0;
   const place = (id: number) => (
     <button className="link" onClick={() => onFocus(id)}>
       {hs[id]!.name}
     </button>
   );
-  const standing = pol ? game.reputation.standing(soc, pol.id, t) : null;
+  const standing = pol && st.captain >= 0 ? standingIn(st, pol.id) : null;
+  const days = (d: number) => `${Math.max(0, Math.round(d))} days`;
   return (
     <div className="habitatpanel panel" data-testid="ship-panel">
       <div className="title">
@@ -88,7 +88,7 @@ export function ShipInfoPanel({
         </div>
       </div>
       <div className="actions">
-        {v && <button onClick={() => onFocus(v.to)}>⌖ Destination</button>}
+        {sailing && <button onClick={() => onFocus(ship.to)}>⌖ Destination</button>}
         <button onClick={() => game.store.set({ selectedShip: null })}>✕</button>
       </div>
       <section>
@@ -99,35 +99,33 @@ export function ShipInfoPanel({
           <dd>{pol ? pol.name : "none"}</dd>
           <dt>Home port</dt>
           <dd>{place(ship.home)}</dd>
-          {v ? (
+          {sailing ? (
             <>
               <dt>Sailing</dt>
               <dd>
-                {place(v.from)} → {place(v.to)}
+                {place(ship.from)} → {place(ship.to)}
               </dd>
               <dt>Arrives</dt>
               <dd>
-                {formatSimTime(v.arrive)} (in {formatDuration(Math.max(0, v.arrive - t))})
+                {formatHistoryDate(ship.arr)} (in {days(ship.arr - st.day)})
               </dd>
               <dt>Voyage</dt>
-              <dd>{((v.arrive - v.depart) / DAY).toFixed(0)} days</dd>
+              <dd>{days(ship.arr - ship.dep)}</dd>
             </>
           ) : (
             <>
               <dt>Docked at</dt>
-              <dd>{ship.at >= 0 ? place(ship.at) : "—"}</dd>
+              <dd>{place(ship.at)}</dd>
               <dt>Sails</dt>
-              <dd>in {formatDuration(Math.max(0, ship.next - t))}</dd>
+              <dd>in {days(ship.next - st.day)}</dd>
             </>
           )}
           <dt>Cargo</dt>
           <dd data-testid="ship-cargo">
-            {ship.cargo !== null
-              ? `${ship.units.toLocaleString()} t of ${GOODS[ship.cargo]!.name} (${CATEGORY_LABEL[GOODS[ship.cargo]!.category].toLowerCase()})`
+            {ship.cargo >= 0
+              ? `${Math.round(ship.units).toLocaleString()} t of ${GOODS[ship.cargo]!.name} (${CATEGORY_LABEL[GOODS[ship.cargo]!.category].toLowerCase()})`
               : "in ballast"}
           </dd>
-          <dt>Accel.</dt>
-          <dd>{(ship.accel * 1000).toFixed(2)} mm/s²</dd>
           <dt>Voyages</dt>
           <dd>{ship.voyages}</dd>
           <dt>Rigging</dt>
@@ -140,9 +138,6 @@ export function ShipInfoPanel({
           <dt>Ledger</dt>
           <dd>{money(ship.profit)}</dd>
         </dl>
-        {ship.plague >= 0 && soc.epidemics[ship.plague] && (
-          <p className="warn">☣ Carries the {soc.epidemics[ship.plague]!.name} from a sick port</p>
-        )}
         {standing && (
           <p className="hint">
             Its flag regards you: <StandingLine standing={standing} />

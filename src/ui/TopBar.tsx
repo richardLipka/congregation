@@ -1,5 +1,6 @@
 import type { Game } from "../game";
 import { formatSimTime } from "../sim/time";
+import { dayOfT } from "../hist/calendar";
 import { closeReplay, useTicker } from "./App";
 import { WARP_LABELS, type UiState } from "./store";
 
@@ -12,6 +13,11 @@ export function TopBar({ game, ui, onOverview }: { game: Game; ui: UiState; onOv
       <div className="clock" data-testid="clock">
         {formatSimTime(game.clock.t)}
       </div>
+      {!ui.paused && game.live?.status === "ready" && dayOfT(game.clock.t) > game.live.day + 1 && (
+        <span className="sub" title="The clock waits for the world to catch up" data-testid="clock-waiting">
+          ⧗
+        </span>
+      )}
       <button
         className={ui.paused ? "active" : ""}
         onClick={() => store.set({ paused: !ui.paused })}
@@ -36,7 +42,7 @@ export function TopBar({ game, ui, onOverview }: { game: Game; ui: UiState; onOv
         onClick={() => store.set({ chronicleOpen: !ui.chronicleOpen })}
         title="Polities, wars and history (H)"
         data-testid="open-chronicle"
-        disabled={ui.historyYear < game.society.config.historyYears}
+        disabled={!game.live?.state}
       >
         ☰ Chronicle
       </button>

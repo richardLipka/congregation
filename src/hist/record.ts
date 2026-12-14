@@ -39,9 +39,44 @@
  * | guild.log     | i32  | guilds: day, guild, kind (GUILD_LOG), polity                               |
  * | raid.log      | i32  | outlaws: day, band, kind (RAID_LOG), habitat, people (or loot × 1000)      |
  * | scholar.log   | i32  | academies and AIs: day, kind (SCHOLAR_LOG), academy or AI, habitat, polity |
+ * | court.log     | i32  | court acts: day, kind (COURT_LOG), polity, a, b, c (see COURT_LOG)         |
  */
+import type { World } from "../sim/generator";
 
 export const HISTORY_FORMAT = 6;
+
+/** Wrongs that aggrieve a habitat (factions.ts). */
+export const GRIEVANCES = [
+  "",
+  "famine",
+  "plague",
+  "war",
+  "neglect",
+  "distance",
+  "flare",
+  "succession",
+  "taxes",
+] as const;
+
+/** How a faction ended. */
+export const FACTION_END = [
+  "goes on",
+  "reconciled",
+  "dwindled away",
+  "dissolved as its seat changed hands",
+  "rose and seceded",
+  "was crushed",
+  "outlived its realm",
+] as const;
+
+/** How a war ended (war.ts). */
+export const WAR_OUTCOMES = [
+  "goes on",
+  "the attackers prevailed",
+  "the defenders prevailed",
+  "white peace",
+  "a side was destroyed",
+] as const;
 
 export const VOYAGE_KIND = ["colony", "merchant", "fleet", "expedition"] as const;
 
@@ -75,6 +110,8 @@ export const DIPLO = {
   rumour: 15,
   rumourFound: 16,
   company: 17,
+  vassal: 18,
+  vassalFreed: 19,
 } as const;
 export const DIPLO_LABEL = [
   "alliance",
@@ -95,6 +132,8 @@ export const DIPLO_LABEL = [
   "planted a rumour with",
   "caught rumours planted by",
   "lost habitats to the company",
+  "took as vassal",
+  "lost its vassal",
 ];
 export type VoyageKind = (typeof VOYAGE_KIND)[number];
 
@@ -169,6 +208,62 @@ export const SCHOLAR_LOG = [
   "sealing failed",
 ] as const;
 
+/**
+ * Acts of courts, in court.log rows of six: day, kind, polity, a, b, c.
+ * Regencies: a the child ruler, b the regent. Research: a the subject (RESEARCH), and b 1 if it succeeded.
+ * Bought: a the seller, b the habitat. Blockade: a the owner, b the habitat. Reform: a the old and b the
+ * new government (GOVERNMENTS index). Bribe: a the bribed realm, b 1 if to lift an embargo (else a pact).
+ * Sabotage: a the victim, b the habitat, c 1 if done + 2 if caught.
+ */
+export const COURT_LOG = [
+  "regency began",
+  "ruler came of age",
+  "regent seized the throne",
+  "regency ended with the reign",
+  "regent died",
+  "commissioned research",
+  "research ended",
+  "bought a habitat",
+  "blockaded a habitat",
+  "reformed the government",
+  "outlawed slavery",
+  "allowed slavery",
+  "bribed",
+  "sabotaged",
+] as const;
+export const COURT = {
+  regency: 0,
+  ofAge: 1,
+  usurped: 2,
+  regencyEnded: 3,
+  regentDied: 4,
+  research: 5,
+  researched: 6,
+  bought: 7,
+  blockade: 8,
+  reform: 9,
+  abolished: 10,
+  allowedSlavery: 11,
+  bribe: 12,
+  sabotage: 13,
+} as const;
+
+export interface FactionRecord {
+  id: number;
+  name: string;
+  polity: number;
+  seat: number;
+  /** GRIEVANCES index, FACTION_END index. */
+  cause: number;
+  founded: number;
+  ended: number;
+  outcome: number;
+  peak: number;
+  sponsor: number;
+  leader: number;
+  became: number;
+}
+
 export interface PolityRecord {
   id: number;
   name: string;
@@ -215,7 +310,13 @@ export type HistoryEventKind =
   | "outlaws"
   | "slavery"
   | "scholars"
-  | "ai";
+  | "ai"
+  | "faction"
+  | "regency"
+  | "collision"
+  | "relief"
+  | "reform"
+  | "captain";
 
 export interface HistoryEvent {
   day: number;
@@ -255,6 +356,10 @@ export interface YearStats {
   plagueDeaths: number;
   sick: number;
   mapped: number;
+  /** Merchant ships, their voyages in the year and the food they landed (t). */
+  merchants?: number;
+  merchantVoyages?: number;
+  merchantFood?: number;
 }
 
 /** A bauble, as recorded in index.json (its hidden schedule is not; its openings are, in bauble.open). */
@@ -414,6 +519,7 @@ export interface HistoryIndex {
   bands: BandRecord[];
   academies: AcademyRecord[];
   ais: AiRecord[];
+  factions: FactionRecord[];
   events: HistoryEvent[];
   stats: YearStats[];
   sections: SectionInfo[];
@@ -462,6 +568,7 @@ export interface HistoryArrays {
   guildLog: Int32Array;
   raidLog: Int32Array;
   scholarLog: Int32Array;
+  courtLog: Int32Array;
 }
 
 export interface HistoryData {
@@ -510,6 +617,7 @@ const SECTIONS: [keyof HistoryArrays, string, SectionType][] = [
   ["guildLog", "guild.log", "i32"],
   ["raidLog", "raid.log", "i32"],
   ["scholarLog", "scholar.log", "i32"],
+  ["courtLog", "court.log", "i32"],
 ];
 
 const CTOR = { u8: Uint8Array, u16: Uint16Array, i32: Int32Array, f32: Float32Array } as const;
@@ -591,3 +699,11 @@ export function unpackArrays(sections: SectionInfo[], buffer: ArrayBuffer): Hist
 
 /** Folder of a world's recorded history, relative to the site root. */
 export const historyDir = (seed: number, count: number): string => `history/w${seed}-${count}`;
+
+/** World fingerprint: a history is only replayed on the world it was made for. */
+export function worldCheck(world: World): number {
+  let h = world.habitats.length;
+  for (const x of world.habitats)
+    h = (h * 31 + Math.floor(x.elements.a / 1e6) + Math.floor(x.capacity)) % 2_147_483_647;
+  return h;
+}

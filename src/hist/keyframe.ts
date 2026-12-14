@@ -12,6 +12,9 @@ import { People } from "./people";
 import { Plagues } from "./plague";
 import { EventQueue } from "./queue";
 import { Scholars } from "./scholars";
+import { Market } from "./market";
+import { Factions } from "./factions";
+import { Reputation } from "./reputation";
 import { packSnapshot, restore, snapshot, unpackSnapshot } from "./snapshot";
 import { TransferService } from "./transfer";
 
@@ -34,6 +37,9 @@ export const CLASSES = [
   Plagues,
   EventQueue,
   Scholars,
+  Market,
+  Factions,
+  Reputation,
   TransferService,
   Rng,
   NameGenerator,
@@ -101,6 +107,7 @@ const LOGS: {
   { name: "guild.log", get: (e) => [e.guilds as unknown as Holder, "log"] },
   { name: "raid.log", get: (e) => [e.outlaws as unknown as Holder, "log"] },
   { name: "scholar.log", get: (e) => [e.scholars as unknown as Holder, "log"] },
+  { name: "court.log", get: (e) => [e as unknown as Holder, "courtLog"] },
 ];
 const VOYAGE_FIELDS = ["kind", "from", "to", "polity", "dep", "arr", "r", "v", "sail", "load"] as const;
 

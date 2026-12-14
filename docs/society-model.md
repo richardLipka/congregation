@@ -1,5 +1,9 @@
 # Society, economy and history model
 
+> **Superseded.** This yearly model was removed when the history engine became the one live world
+> (history-engine-design.md, Milestone 10). Its ideas (goods and prices, merchants, factions, railgun
+> relief, reputation) live on there; this document is kept as the record of the first model.
+
 The Congregation is not empty. Before the game starts we simulate the history of the current
 **Occupation**: a few surviving enclaves (*cradles*) relearn sail-craft and spread across the habitats
 left by earlier Occupations. Some habitats prosper, some trade, some form alliances and fight wars, and

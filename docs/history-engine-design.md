@@ -495,10 +495,9 @@ short run (100 years, 3,000 habitats) can check it in minutes.
 - **Start in any year**: the player picks a date; the game loads the nearest earlier keyframe and runs
   the engine forward in a worker to that day (at most 5 years, so the light mode must manage about 5
   years in a minute). From there the world continues live.
-- **Light mode**: the same engine with reduced detail for live play: habitats update monthly in shards,
-  far voyages are pre-planned, and decisions run at the same cadence. The goal is real time at the game's
-  higher warps. If it cannot keep up, the yearly society model stays the live engine at first and is
-  initialised from the keyframe.
+- **The live world**: the same engine runs on in a worker for the whole game; there is no second
+  model. The worker sends the state of the world (see Milestone 10) and the game clock waits for it:
+  time warp is limited to what the engine sustains, and the clock never runs ahead of the world.
 
 ## 14. Build order
 
@@ -807,8 +806,56 @@ guilds, company states, raids, slave raids, academies and old minds.
   - With that, seed 7 passes every check too (21 holy and liberation wars and 76 slave raids a century).
   - All three worlds pass all 27 checks and stay within the deploy budget (196–228 MB each).
 
-Further tuning (faster courts and planning, smaller keyframes, unifying the live society model with the
-engine) is open.
+Further tuning (faster courts and planning, smaller keyframes) is open.
+
+### Milestone 10: one live world (status)
+
+The yearly society model (`src/sim/society`, its stored histories in `public/worlds` and
+`npm run pregen`) is gone. The history engine is the only model of the Congregation, offline and in
+play, and it gained the parts of the old model it lacked.
+
+- **Goods, prices and merchants** (`market.ts`, `goods.ts`):
+  - 84 goods in seven categories, priced each month from a habitat's indices (industry, agriculture,
+    culture, finances, trade and integrity), its food, the baubles near it and the exotics mined.
+  - Each habitat keeps a quote every two months for a year back. A merchant knows the prices of a port
+    as old as the voyage there, or today's if radio links both realms.
+  - Merchant sunjammers (a quarter per settled habitat of note, at most 2,000) sail real transfers to the
+    port with the best profit a day: their lane partners, neighbours or home. Selling moves the price for
+    a few months. Ships wear and refit with ship parts, may be wrecked, carry plague and news, and land
+    food that counts toward a habitat's supply. Old ships are laid up after 40 years.
+- **Factions** (`factions.ts`): famine, plague, war, neglect, distance, flares, disputed successions
+  and heavy taxes aggrieve a habitat. Aggrieved, disloyal habitats within one flight of each other form
+  a faction with a leader, perhaps backed by a hostile neighbour. The court concedes or cracks down. A
+  faction reconciles, dwindles, riots or rises: a large one secedes as a new realm under its leader.
+- **Incidents** (`incidents.ts`): railgun food relief each month from fellow or allied habitats with
+  a surplus, within reach of a railgun; collisions on busy lanes, with reparations or a grudge.
+- **Courts** (`court.ts`, `council.ts`):
+  - regencies for child rulers (the regent's character rules), which end at 16 or in usurpation;
+  - vassals and tribute; habitats bought from a neighbour;
+  - blockades in war; government reform;
+  - abolishing or allowing slavery; research commissioned from an academy;
+  - bribes for a lifted embargo or a pact; sabotage by a spymaster, which can be caught.
+
+  They are weighed quarterly against doing nothing and gated per pair and per realm so they stay rare.
+  The court log (`court.log`) records them.
+- **The captain's reputation** (`reputation.ts`):
+  - Each realm's trust and suspicion of the captain start from how its ruler regards the captain's flag
+    (allies, embargoes and war count).
+  - Deeds move them and fade over three years. Docking earns a little trust and the host's enemies' suspicion.
+    Landing food where people are hungry earns gratitude. Trading with a realm at war is noticed.
+  - A realm whose suspicion exceeds its trust by 0.45 closes its ports. The chronicle says so when a
+    realm of weight closes or reopens them.
+- **The live state** (`liveState.ts`, `liveSnapshot.ts`): the worker sends a snapshot of today
+  about once a second: each habitat's owner, people, integrity, prosperity, loyalty, unrest, grievance
+  and faction, sieges, blockades and plague; the living realms; the merchant fleet; railgun relief; the
+  factions; the captain's standing with every realm. The habitat panel asks for one habitat's market.
+  The page sends the captain's deeds back. The map colours, traffic, habitat panel, chronicle, merchant
+  ship panel, docking refusals and reach map all read it.
+- **The clock waits for the world**: the engine runs half a second of warp ahead of the clock, and the
+  clock never passes the engine's day. At high warp the game runs as fast as the engine (about 150–250
+  days a second late in the history on one core); the top bar shows ⧗ while it waits.
+- **Health checks** added: regencies and habitats bought per century, merchant ships at the end and
+  their voyages in the last year, factions per century and factions that rose and seceded.
 
 ## 15. Open questions
 

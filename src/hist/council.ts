@@ -1,9 +1,10 @@
-import { HEAD_TITLE, HEREDITARY } from "../sim/society/chronicle";
+import { HEAD_TITLE, HEREDITARY } from "./govern";
 import { DAYS_PER_YEAR } from "./calendar";
 import { NONE, type HistoryEngine, type Polity } from "./engine";
 import { HIST } from "./params";
 import { COUNCIL_SEATS, EP, F, O, S, SEAT_SKILL, T } from "./people";
-import { DIPLO } from "./record";
+import { COURT, DIPLO } from "./record";
+import { G, aggrieve, foundFaction } from "./factions";
 import { declareWar, warCouncil } from "./war";
 import { newsMonth, rumourOptions } from "./news";
 import { expeditionOptions } from "./baubles";
@@ -11,6 +12,7 @@ import { stricken } from "./plague";
 import { guildOptions } from "./guilds";
 import { outlawOptions } from "./outlaws";
 import { aiOptions } from "./scholars";
+import { courtOptions } from "./court";
 
 /**
  * People and their polities (history-engine-design.md §5, milestone 3): courts, succession, plots, and
@@ -67,6 +69,7 @@ function marryLocal(e: HistoryEngine, x: number): number {
 /** A person takes the throne. */
 function install(e: HistoryEngine, p: Polity, x: number, legitimacy: number): void {
   const P = e.people;
+  if (p.regent >= 0) endRegency(e, p, x === p.regent ? COURT.usurped : COURT.regencyEnded);
   p.ruler = x;
   P.office[x] = O.ruler;
   P.polity[x] = p.id;
@@ -192,6 +195,12 @@ function fillSeats(e: HistoryEngine, p: Polity): void {
   });
 }
 
+/** Crown a person: a new realm's first ruler (a faction's leader), with a council. */
+export function crown(e: HistoryEngine, p: Polity, x: number, legitimacy: number): void {
+  install(e, p, x, legitimacy);
+  fillSeats(e, p);
+}
+
 // ------------------------------------------------------------------ deaths and succession
 
 function epithetFor(e: HistoryEngine, p: Polity, x: number, how: number): void {
@@ -221,9 +230,9 @@ export function death(e: HistoryEngine, x: number, fate: number): void {
   const pol = P.polity[x]!;
   const office = P.office[x]!;
   const p = pol >= 0 ? e.polities[pol]! : null;
-  if (office === O.ruler) {
-    // A ruler may hold more than one crown (a union): every throne falls vacant.
-    const thrones = e.polities.filter((q) => q.ended < 0 && q.ruler === x);
+  // A ruler may hold more than one crown (a union): every throne falls vacant.
+  const thrones = office !== O.none ? e.polities.filter((q) => q.ended < 0 && q.ruler === x) : [];
+  {
     if (thrones.length) {
       epithetFor(e, thrones[0]!, x, 1);
       P.kill(x, e.day, fate);
@@ -281,16 +290,17 @@ function succession(e: HistoryEngine, p: Polity, how: number): void {
   }
   const minor = P.age(next, e.day) < 16;
   install(e, p, next, hereditary ? (minor ? 0.45 : 0.7) : 0.6);
+  const regent = minor ? appointRegent(e, p, old) : NONE;
   fillSeats(e, p);
   const notable = p.members.length >= 5;
   if (notable) {
     const prev = old >= 0 ? `${who(e, old)} ${how === 3 ? "is assassinated" : "dies"}; ` : "";
     e.event(
       "succession",
-      `${prev}${who(e, next)} becomes ${title(p)} of the ${p.name}${minor ? ", a child, with a regent" : ""}`,
+      `${prev}${who(e, next)} becomes ${title(p)} of the ${p.name}${regent >= 0 ? `, a child; ${who(e, regent)} rules as regent` : ""}`,
       [p.capital],
       [p.id],
-      [next, ...(old >= 0 ? [old] : [])],
+      [next, ...(old >= 0 ? [old] : []), ...(regent >= 0 ? [regent] : [])],
     );
   }
   if (
@@ -299,6 +309,89 @@ function succession(e: HistoryEngine, p: Polity, how: number): void {
     e.rng.next() < HIST.civilChance * (minor ? 1.5 : 1) * (1 - p.legitimacy + 0.3)
   )
     civilSplit(e, p, rival);
+  // A claimant who does not split the realm may gather partisans at home.
+  else if (
+    rival >= 0 &&
+    P.home[rival]! !== p.capital &&
+    e.owner[P.home[rival]!] === p.id &&
+    e.rng.next() < 0.3
+  ) {
+    for (const h of p.members)
+      if (e.dvEstimate(P.home[rival]!, h) < HIST.factionDv) aggrieve(e, h, 0.25, G.succession);
+    const k = p.seats.indexOf(rival);
+    if (foundFaction(e, P.home[rival]!, G.succession, rival) && k >= 0) p.seats[k] = NONE;
+  }
+}
+
+/**
+ * A child takes the throne: the other parent rules for them if of age and at court, otherwise the
+ * ablest councillor. Returns the regent.
+ */
+function appointRegent(e: HistoryEngine, p: Polity, old: number): number {
+  const P = e.people;
+  const child = p.ruler;
+  let regent = NONE;
+  const parent = P.parent[child]!;
+  const other = parent >= 0 ? (parent === old ? P.spouse[old]! : parent) : NONE;
+  // Never someone who holds an office already elsewhere (a ruler of another realm stays its ruler).
+  const free = (c: number) => P.office[c] === O.none || (P.polity[c] === p.id && P.office[c] !== O.ruler);
+  if (other >= 0 && P.alive(other) && P.age(other, e.day) >= 20 && other !== child && free(other))
+    regent = other;
+  if (regent < 0) {
+    let best = -Infinity;
+    for (const c of p.seats) {
+      if (c < 0 || !P.alive(c) || !free(c)) continue;
+      const s = P.skill(c, S.stewardship) + P.skill(c, S.diplomacy) + P.opinion(c, child, e.day) / 10;
+      if (s > best) {
+        best = s;
+        regent = c;
+      }
+    }
+  }
+  if (regent < 0) {
+    regent = P.create(e.day, 35 + 20 * e.rng.next(), p.capital, p.id);
+    e.living.push(regent);
+  }
+  const k = p.seats.indexOf(regent);
+  if (k >= 0) p.seats[k] = NONE;
+  p.regent = regent;
+  P.office[regent] = O.regent;
+  P.polity[regent] = p.id;
+  e.courtLog.push(e.day, COURT.regency, p.id, child, regent, 0);
+  return regent;
+}
+
+function endRegency(e: HistoryEngine, p: Polity, how: number): void {
+  const P = e.people;
+  const r = p.regent;
+  e.courtLog.push(e.day, how, p.id, p.ruler, r, 0);
+  p.regent = NONE;
+  if (r >= 0 && P.alive(r) && P.office[r] === O.regent) P.office[r] = O.none;
+}
+
+/** Monthly while a regent rules: the child comes of age, or the regent dies and another is named. */
+function regencyMonth(e: HistoryEngine, p: Polity): void {
+  const P = e.people;
+  const x = p.ruler;
+  const r = p.regent;
+  if (!P.alive(r)) {
+    e.courtLog.push(e.day, COURT.regentDied, p.id, x, r, 0);
+    p.regent = NONE;
+    if (P.age(x, e.day) < 16) appointRegent(e, p, NONE);
+    return;
+  }
+  if (P.age(x, e.day) < 16) return;
+  endRegency(e, p, COURT.ofAge);
+  if (P.has(r, T.ambitious)) P.remember(r, x, "dismissed", e.day);
+  else P.remember(x, r, "helped", e.day);
+  if (p.members.length >= 5)
+    e.event(
+      "regency",
+      `${who(e, x)} comes of age and takes the rule of the ${p.name} from the regent ${who(e, r)}`,
+      [p.capital],
+      [p.id],
+      [x, r],
+    );
 }
 
 /** A claimant takes the far half of the realm and crowns themself. */
@@ -388,7 +481,9 @@ export function council(e: HistoryEngine, p: Polity): void {
     succession(e, p, 1);
     if (p.ended >= 0) return;
   }
-  const x = p.ruler;
+  if (p.regent >= 0) regencyMonth(e, p);
+  // A regent decides for a child ruler.
+  const x = p.regent >= 0 ? p.regent : p.ruler;
   const has = (t: number) => (P.has(x, t) ? 1 : 0);
   const goal = (g: Goal) => (p.goals.includes(g) ? 1 : 0);
   newsMonth(e, p);
@@ -536,6 +631,7 @@ export function council(e: HistoryEngine, p: Polity): void {
   guildOptions(e, p, opts, has, yearIncome);
   outlawOptions(e, p, opts, has, yearIncome);
   aiOptions(e, p, opts, has, yearIncome);
+  courtOptions(e, p, opts, has, goal, yearIncome);
   // Quarantine the stricken habitats: no trade in or out, and angry people.
   const sick = stricken(e, p);
   if (sick > 0 && p.quarantineUntil < day)
@@ -625,7 +721,7 @@ function plots(e: HistoryEngine, p: Polity): boolean {
   const P = e.people;
   const r = e.rng;
   const spy = seatSkill(e, p, O.spymaster);
-  for (const c of [...p.seats, p.heir]) {
+  for (const c of [...p.seats, p.heir, p.regent]) {
     if (c < 0 || !P.alive(c) || c === p.ruler) continue;
     const o = P.opinion(c, p.ruler, e.day);
     const schemer = P.has(c, T.ambitious) || P.has(c, T.treacherous);
@@ -691,7 +787,10 @@ function strike(e: HistoryEngine, p: Polity, c: number, spy: number): void {
   e.closeReign(p, 2);
   for (const k of P.children[ruler]!) P.remember(k, c, killed ? "killedKin" : "purgedKin", e.day);
   if (killed) P.kill(ruler, e.day, F.coup);
-  else P.office[ruler] = O.none;
+  else {
+    p.ruler = NONE;
+    e.vacate(ruler);
+  }
   const k = p.seats.indexOf(c);
   if (k >= 0) p.seats[k] = NONE;
   if (p.heir === c) p.heir = NONE;

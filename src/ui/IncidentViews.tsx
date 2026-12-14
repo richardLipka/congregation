@@ -1,26 +1,29 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Game } from "../game";
-import { CATEGORIES, CATEGORY_LABEL, CATEGORY_PRICE, GOODS } from "../sim/society/goods";
-import { ARTIFACT_KINDS, GRIEVANCES, type Society } from "../sim/society/society";
-
-const fmt = (p: number) =>
-  p >= 1e9
-    ? `${(p / 1e9).toFixed(2)} bn`
-    : p >= 1e6
-      ? `${(p / 1e6).toFixed(1)} M`
-      : p >= 1e3
-        ? `${(p / 1e3).toFixed(1)} k`
-        : p.toFixed(0);
+import { CATEGORIES, CATEGORY_LABEL, CATEGORY_PRICE, GOODS } from "../hist/goods";
+import { FLAG } from "../hist/liveState";
+import { FACTION_END, GRIEVANCES } from "../hist/record";
+import { yearOfDay } from "../hist/calendar";
+import { useTicker } from "./App";
+import { fmtPop } from "./format";
 
 const price = (p: number) => `${p < 100 ? p.toFixed(1) : Math.round(p).toLocaleString()} q`;
 
 /**
- * Market of a habitat: what it sells cheap and buys dear (relative to the Congregation's base prices),
- * and every good by category on request.
+ * Market of a habitat from the live engine: what it sells cheap and buys dear (against the
+ * Congregation's base prices), and every good by category on request.
  */
-export function MarketTable({ society: s, id }: { society: Society; id: number }) {
+export function MarketTable({ game, id }: { game: Game; id: number }) {
   const [all, setAll] = useState(false);
-  const p = s.goodPrices(id);
+  useTicker(1);
+  const live = game.live;
+  const stateDay = live?.state?.day ?? -1;
+  useEffect(() => {
+    live?.askHabitat(id);
+  }, [live, id, stateDay]);
+  const d = live?.detail;
+  if (!d || d.habitat !== id || !d.settled) return null;
+  const p = d.prices;
   const rel = GOODS.map((g) => ({
     g,
     price: p[g.id]!,
@@ -65,7 +68,7 @@ export function MarketTable({ society: s, id }: { society: Society; id: number }
   );
 }
 
-/** Current affairs of a settled habitat: faction, epidemic, railgun relief and artifacts held. */
+/** Current affairs of a settled habitat: faction or grievance, epidemic, siege, railgun relief. */
 export function HabitatAffairs({
   game,
   id,
@@ -75,51 +78,73 @@ export function HabitatAffairs({
   id: number;
   onFocus: (id: number) => void;
 }) {
-  const s = game.society;
+  const st = game.live?.state;
+  if (!st) return null;
   const hs = game.world.habitats;
-  const fid = s.faction[id]!;
-  const faction = fid >= 0 ? s.factions.find((f) => f.id === fid) : undefined;
-  const sick = s.sick[id]! > 0 ? s.epidemics[s.strain[id]!] : undefined;
-  const fedBy = s.reliefOf(id);
-  const feeds = s.reliefOf(id, true);
-  const arts = s.artifactsAt(id);
+  const fid = st.faction[id]!;
+  const faction = fid >= 0 ? st.factions.find((f) => f.id === fid) : undefined;
+  const flags = st.flags[id]!;
+  const strain = st.strain[id]!;
+  const strainName = strain >= 0 ? game.live!.view?.index.strains[strain]?.name : undefined;
+  const fedBy: number[] = [];
+  const feeds: number[] = [];
+  let fed = 0;
+  for (let k = 0; k < st.rail.length; k += 4) {
+    if (st.rail[k + 2] === id && !fedBy.includes(st.rail[k + 1]!)) fedBy.push(st.rail[k + 1]!);
+    if (st.rail[k + 2] === id) fed += st.rail[k + 3]!;
+    if (st.rail[k + 1] === id && !feeds.includes(st.rail[k + 2]!)) feeds.push(st.rail[k + 2]!);
+  }
   const link = (h: number) => (
     <button key={h} className="link" onClick={() => onFocus(h)}>
       {hs[h]!.name}
     </button>
   );
-  const list = (xs: { habitat: number }[]) =>
-    xs.slice(0, 3).map((x, k) => (
-      <span key={x.habitat}>
+  const list = (xs: number[]) =>
+    xs.slice(0, 3).map((h, k) => (
+      <span key={h}>
         {k > 0 && ", "}
-        {link(x.habitat)}
+        {link(h)}
       </span>
     ));
-  if (!faction && !sick && !fedBy.length && !feeds.length && !arts.length && s.grievance[id]! < 0.15)
+  const aggrieved = st.grievance[id]! >= 0.15;
+  const besieged = flags & FLAG.besieged;
+  const blockaded = flags & FLAG.blockaded;
+  if (
+    !faction &&
+    !(flags & FLAG.sick) &&
+    !fedBy.length &&
+    !feeds.length &&
+    !aggrieved &&
+    !besieged &&
+    !blockaded
+  )
     return null;
+  const leader = faction && faction.leader >= 0 ? game.live!.view?.personName(faction.leader) : undefined;
   return (
     <div className="affairs" data-testid="affairs">
-      {sick && (
+      {besieged ? <p className="warn">Under siege</p> : null}
+      {blockaded ? <p className="warn">Blockaded: no ship may trade here</p> : null}
+      {flags & FLAG.sick ? (
         <p className="warn" data-testid="sick">
-          ☣ {sick.name}: {Math.round(s.sick[id]! * 100)} % sick
+          ☣ {strainName ?? "An epidemic"}: {Math.round(st.sick[id]! * 100)} % sick
         </p>
-      )}
+      ) : null}
       {faction && (
         <p className="hint" data-testid="faction">
-          Member of the <b>{faction.name}</b>, stirred by {s.wrongText(...faction.wrong)} (
+          Member of the <b>{faction.name}</b>, stirred by {GRIEVANCES[faction.cause] || "neglect"} (
           {faction.members.length} habitats, seat {link(faction.seat)}
-          {faction.leader >= 0 ? `, led by ${s.figures[faction.leader]!.name}` : ""})
+          {leader ? `, led by ${leader}` : ""})
         </p>
       )}
-      {!faction && s.grievance[id]! >= 0.15 && (
+      {!faction && aggrieved && (
         <p className="hint" data-testid="grievance">
-          Its people are aggrieved by {s.wrongText(s.cause[id]!, s.wrongRef[id]!, s.wrongYear[id]!)} (
-          {GRIEVANCES[s.cause[id]!] || "neglect"})
+          Its people are aggrieved by {GRIEVANCES[st.cause[id]!] || "neglect"} (
+          {Math.round(st.grievance[id]! * 100)} %)
         </p>
       )}
       {fedBy.length > 0 && (
         <p className="hint" data-testid="relief">
-          Fed by railgun from {list(fedBy)} ({fmt(fedBy.reduce((a, x) => a + x.people, 0))} people)
+          Fed by railgun from {list(fedBy)} ({fmtPop(fed)} people)
         </p>
       )}
       {feeds.length > 0 && (
@@ -128,28 +153,24 @@ export function HabitatAffairs({
           {feeds.length > 3 ? ` and ${feeds.length - 3} more` : ""}
         </p>
       )}
-      {arts.length > 0 && (
-        <p className="hint" data-testid="artifacts">
-          Holds{" "}
-          {arts
-            .map((a) => `${a.name} (${ARTIFACT_KINDS[a.kind].label}, +${ARTIFACT_KINDS[a.kind].effect})`)
-            .join(", ")}
-        </p>
-      )}
     </div>
   );
 }
 
-/** Factions of the chronicle: living ones first, then those that seceded. */
+/** Factions of the chronicle: those stirring today, then the latest that ended. */
 export function FactionsTab({ game, onFocus }: { game: Game; onFocus: (id: number) => void }) {
-  const s = game.society;
-  const living = s.livingFactions().sort((a, b) => b.members.length - a.members.length);
-  const past = s.factions
-    .filter((f) => f.end !== null && f.outcome?.startsWith("seceded"))
-    .slice(-80)
+  const live = game.live;
+  const st = live?.state;
+  const view = live?.view;
+  if (!st || !view) return null;
+  const name = (p: number) => live.polity(p)?.name ?? view.index.polities[p]?.name ?? "?";
+  const living = [...st.factions].sort((a, b) => b.members.length - a.members.length).slice(0, 80);
+  const ids = new Set(living.map((f) => f.id));
+  const past = (view.index.factions ?? [])
+    .filter((f) => f.ended >= 0 && f.ended <= st.day && !ids.has(f.id))
+    .slice(-60)
     .reverse();
-  const rows = [...living.slice(0, 80), ...past];
-  if (rows.length === 0) return <p className="hint">No factions stir today.</p>;
+  if (living.length === 0 && past.length === 0) return <p className="hint">No factions stir today.</p>;
   return (
     <table className="plan-table chron-table" data-testid="factions">
       <thead>
@@ -159,25 +180,29 @@ export function FactionsTab({ game, onFocus }: { game: Game; onFocus: (id: numbe
           <th>Cause</th>
           <th className="num-cell">Habitats</th>
           <th className="num-cell">Since</th>
-          <th>Backed by</th>
           <th>Fate</th>
         </tr>
       </thead>
       <tbody>
-        {rows.map((f) => (
-          <tr
-            key={f.id}
-            className={`clickable ${f.end === null ? "active" : ""}`}
-            onClick={() => onFocus(f.seat)}
-          >
+        {living.map((f) => (
+          <tr key={f.id} className="clickable active" onClick={() => onFocus(f.seat)}>
             <td>{f.name}</td>
-            <td className="sub">{s.polities[f.polity]!.name}</td>
-            <td className="sub">{s.wrongText(...f.wrong)}</td>
-            <td className="num-cell">{f.end === null ? f.members.length : f.peak}</td>
-            <td className="num-cell">{f.founded}</td>
-            <td className="sub">{f.sponsor >= 0 && f.end !== null ? s.polities[f.sponsor]!.name : ""}</td>
-            <td className={f.end === null ? "warn" : "sub"}>
-              {f.end === null ? "stirring" : `${f.outcome} (${f.end})`}
+            <td className="sub">{name(f.polity)}</td>
+            <td className="sub">{GRIEVANCES[f.cause] || "neglect"}</td>
+            <td className="num-cell">{f.members.length}</td>
+            <td className="num-cell">{yearOfDay(f.founded)}</td>
+            <td className="warn">stirring</td>
+          </tr>
+        ))}
+        {past.map((f) => (
+          <tr key={f.id} className="clickable" onClick={() => onFocus(f.seat)}>
+            <td>{f.name}</td>
+            <td className="sub">{name(f.polity)}</td>
+            <td className="sub">{GRIEVANCES[f.cause] || "neglect"}</td>
+            <td className="num-cell">{f.peak}</td>
+            <td className="num-cell">{yearOfDay(f.founded)}</td>
+            <td className="sub">
+              {FACTION_END[f.outcome]} ({yearOfDay(f.ended)})
             </td>
           </tr>
         ))}
@@ -186,37 +211,49 @@ export function FactionsTab({ game, onFocus }: { game: Game; onFocus: (id: numbe
   );
 }
 
-/** Epidemics of the chronicle. */
+/** Epidemics up to today: those raging first, then the deadliest of the past. */
 export function PlaguesTab({ game, onFocus }: { game: Game; onFocus: (id: number) => void }) {
-  const s = game.society;
-  if (s.epidemics.length === 0) return <p className="hint">No epidemic is remembered.</p>;
+  const live = game.live;
+  const st = live?.state;
+  const view = live?.view;
+  if (!st || !view) return null;
+  const now = new Map<number, number>();
+  for (let i = 0; i < st.strain.length; i++)
+    if (st.strain[i]! >= 0) now.set(st.strain[i]!, (now.get(st.strain[i]!) ?? 0) + 1);
+  const strains = (view.index.strains ?? []).filter((s) => s.day <= st.day);
+  if (strains.length === 0) return <p className="hint">No epidemic is remembered.</p>;
+  const rows = [
+    ...strains.filter((s) => now.has(s.id)),
+    ...strains
+      .filter((s) => !now.has(s.id))
+      .sort((a, b) => b.deaths - a.deaths)
+      .slice(0, 80),
+  ];
   return (
     <table className="plan-table chron-table" data-testid="plagues">
       <thead>
         <tr>
           <th>Epidemic</th>
-          <th>Years</th>
+          <th className="num-cell">Year</th>
           <th>Broke out on</th>
-          <th className="num-cell">Habitats</th>
+          <th className="num-cell">Sick now</th>
           <th className="num-cell">Dead</th>
           <th className="num-cell">Lethality</th>
         </tr>
       </thead>
       <tbody>
-        {[...s.epidemics].reverse().map((e) => (
+        {rows.map((s) => (
           <tr
-            key={e.id}
-            className={`clickable ${e.end === null ? "active" : ""}`}
-            onClick={() => onFocus(e.origin)}
+            key={s.id}
+            className={`clickable ${now.has(s.id) ? "active" : ""}`}
+            onClick={() => s.origin >= 0 && onFocus(s.origin)}
           >
-            <td>{e.name}</td>
-            <td className="num-cell">
-              {e.start}–{e.end ?? "now"}
-            </td>
-            <td className="sub">{game.world.habitats[e.origin]!.name}</td>
-            <td className="num-cell">{e.habitats}</td>
-            <td className="num-cell">{fmt(e.deaths)}</td>
-            <td className="num-cell">{Math.round(e.lethality * 100)} %</td>
+            <td>{s.name}</td>
+            <td className="num-cell">{yearOfDay(s.day)}</td>
+            <td className="sub">{s.origin >= 0 ? game.world.habitats[s.origin]!.name : ""}</td>
+            <td className="num-cell">{now.get(s.id) ?? ""}</td>
+            <td className="num-cell">{now.has(s.id) ? "" : fmtPop(s.deaths)}</td>
+            <td className="num-cell">{Math.round(s.lethality * 100)} %</td>
           </tr>
         ))}
       </tbody>
@@ -224,41 +261,36 @@ export function PlaguesTab({ game, onFocus }: { game: Game; onFocus: (id: number
   );
 }
 
-/** Artifacts of earlier Occupations and who holds them. */
-export function ArtifactsTab({ game, onFocus }: { game: Game; onFocus: (id: number) => void }) {
-  const s = game.society;
+/** Merchant fleet of the live world: the richest ships and what they carry. */
+export function MerchantsTab({ game }: { game: Game }) {
+  const st = game.live?.state;
+  if (!st) return null;
+  const ships = [...st.ships].sort((a, b) => b.profit - a.profit).slice(0, 120);
   const hs = game.world.habitats;
-  if (s.artifacts.length === 0) return <p className="hint">No relic of the Occupations has been found.</p>;
+  const pick = (id: number) => game.store.set({ selectedShip: id, selected: null, chronicleOpen: false });
   return (
-    <table className="plan-table chron-table" data-testid="artifacts-table">
+    <table className="plan-table chron-table" data-testid="merchants-table">
       <thead>
         <tr>
-          <th>Artifact</th>
-          <th>Kind</th>
-          <th className="num-cell">Found</th>
-          <th>Where found</th>
-          <th>Held at</th>
-          <th>Held by</th>
-          <th className="num-cell">Owners</th>
+          <th>Ship</th>
+          <th>Flag</th>
+          <th>Where</th>
+          <th>Cargo</th>
+          <th className="num-cell">Voyages</th>
+          <th className="num-cell">Ledger</th>
         </tr>
       </thead>
       <tbody>
-        {[...s.artifacts].reverse().map((a) => {
-          const p = s.polity[a.habitat]!;
-          return (
-            <tr key={a.id} className="clickable" onClick={() => onFocus(a.habitat)}>
-              <td>{a.name}</td>
-              <td className="sub">
-                {ARTIFACT_KINDS[a.kind].label} (+{ARTIFACT_KINDS[a.kind].effect})
-              </td>
-              <td className="num-cell">{a.found}</td>
-              <td className="sub">{hs[a.origin]!.name}</td>
-              <td>{hs[a.habitat]!.name}</td>
-              <td className="sub">{p >= 0 ? s.polities[p]!.name : "ruin"}</td>
-              <td className="num-cell">{new Set(a.owners.map((o) => o[1])).size}</td>
-            </tr>
-          );
-        })}
+        {ships.map((s) => (
+          <tr key={s.id} className="clickable" onClick={() => pick(s.id)}>
+            <td>{s.name}</td>
+            <td className="sub">{game.live!.polity(s.polity)?.name ?? ""}</td>
+            <td className="sub">{s.at >= 0 ? `at ${hs[s.at]!.name}` : `→ ${hs[s.to]!.name}`}</td>
+            <td className="sub">{s.cargo >= 0 ? GOODS[s.cargo]!.name : "ballast"}</td>
+            <td className="num-cell">{s.voyages}</td>
+            <td className="num-cell">{fmtPop(s.profit)}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );

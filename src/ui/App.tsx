@@ -12,7 +12,6 @@ import { DAY } from "../sim/constants";
 import { ChroniclePanel, HistoryOverlay } from "./SocietyViews";
 import type { MapMode } from "../render/societyColors";
 import { ShipInfoPanel } from "./FleetViews";
-import { historyPath, launchFleet, restoreHistory, type WorldHistory } from "../sim/society/history";
 import { bump } from "./shipActions";
 import { WARP_LEVELS } from "./store";
 import { ReplayPanel } from "./ReplayPanel";
@@ -20,7 +19,9 @@ import { HistoryBook } from "./HistoryBook";
 import { LiveHistory } from "../hist/live";
 import { loadRecord } from "../hist/replay";
 import { dayOfT } from "../hist/calendar";
-import { worldCheck } from "../sim/society/society";
+import { worldCheck } from "../hist/record";
+import { welcomeIn } from "../hist/liveState";
+import { DAYS_PER_YEAR } from "../hist/calendar";
 
 export function App({ game }: { game: Game }) {
   const host = useRef<HTMLDivElement>(null);
@@ -35,15 +36,12 @@ export function App({ game }: { game: Game }) {
   }, []);
 
   useArrivalPause(game);
-  useHistory(game);
   useLive(game);
   useReach(game, nav);
 
   useEffect(() => {
     const m = new NavMap(host.current!, game.world, game.eph, game.store, game.clock, game.ship, () => ({
-      society: game.society,
-      fleet: game.fleet,
-      reputation: game.reputation,
+      live: game.live,
       reach: game.reach,
       replay: game.replay,
     }));
@@ -144,65 +142,6 @@ export function App({ game }: { game: Game }) {
 }
 
 /**
- * Load the stored history of this world (public/worlds, made by npm run pregen). Without one, run the
- * history of the Occupation here in slices so the page stays responsive, reporting progress.
- */
-function useHistory(game: Game): void {
-  useEffect(() => {
-    let cancelled = false;
-    const channel = new MessageChannel();
-    const { seed } = game.world.config;
-    const count = game.world.habitats.length;
-
-    const simulate = () => {
-      if (cancelled) return;
-      const soc = game.society;
-      const H = soc.config.historyYears;
-      game.store.set({ historySource: "simulated" });
-      // MessageChannel yields without the timer throttling browsers apply to hidden tabs.
-      const slice = () => {
-        if (cancelled) return;
-        const t0 = performance.now();
-        const budget = document.hidden ? 250 : 40;
-        while (soc.year < H && performance.now() - t0 < budget) soc.step();
-        if (soc.year < H) {
-          game.store.set({ historyYear: soc.year });
-          channel.port2.postMessage(null);
-        } else {
-          soc.applyNames();
-          game.fleet = launchFleet(soc, game.eph, seed, undefined, game.clock.t);
-          game.store.set({ historyYear: soc.year });
-        }
-      };
-      channel.port1.onmessage = slice;
-      slice();
-    };
-
-    fetch(`${import.meta.env.BASE_URL}${historyPath(seed, count)}`)
-      .then((r) => (r.ok && r.headers.get("content-type")?.includes("json") ? r.json() : null))
-      .then((h: WorldHistory | null) => {
-        if (cancelled) return;
-        if (!h) return simulate();
-        const { society, fleet } = restoreHistory(game.world, game.eph, h);
-        society.applyNames();
-        game.society = society;
-        // The stored fleet sails at the end of the history; a game begun earlier launches its own.
-        game.fleet =
-          game.clock.t === 0 ? fleet : launchFleet(society, game.eph, seed, undefined, game.clock.t);
-        game.store.set({ historySource: "stored", historyYear: society.year });
-      })
-      .catch((err: unknown) => {
-        console.warn("Stored history unavailable, simulating:", err);
-        simulate();
-      });
-    return () => {
-      cancelled = true;
-      channel.port1.close();
-    };
-  }, [game]);
-}
-
-/**
  * The live history: load the record of this world, restore the history engine at the start year in a
  * worker, keep it in step with the game clock, and keep game.replay showing its history up to today.
  */
@@ -234,12 +173,19 @@ function useLive(game: Game): void {
         });
         game.store.set({ liveVersion: game.store.get().liveVersion + 1 });
       })
-      .catch((err: unknown) => console.warn("No recorded history for the live game:", err));
+      .catch((err: unknown) => {
+        console.warn("No recorded history for the live game:", err);
+        if (!cancelled) game.store.set({ liveMissing: true });
+      });
     const id = setInterval(() => {
       if (!live) return;
-      live.advanceTo(dayOfT(game.clock.t));
-      if (!game.store.get().replayOpen) live.refresh();
-    }, 200);
+      const ui = game.store.get();
+      // The engine runs a little ahead of the clock (the clock waits for it, NavMap.frame): half a
+      // second of the current warp, so high warp is limited only by what the engine sustains.
+      const lead = ui.paused ? 1 : Math.max(2, (WARP_LEVELS[ui.warpIndex]! / DAY) * 0.5);
+      live.advanceTo(dayOfT(game.clock.t) + Math.min(lead, DAYS_PER_YEAR));
+      if (!ui.replayOpen) live.refresh();
+    }, 100);
     return () => {
       cancelled = true;
       clearInterval(id);
@@ -299,18 +245,18 @@ function useReach(game: Game, nav: NavClient | null): void {
     const id = setInterval(() => {
       const ui = game.store.get();
       if (busy || !(ui.mapMode === "reach" || ui.navOpen || ui.selected !== null)) return;
-      const { ship, society: s, reputation } = game;
-      const ready = s.year >= s.config.historyYears;
+      const { ship } = game;
+      const st = game.live?.state ?? null;
       const where = ship.dockedAt ?? `flight:${Math.floor(ship.state.t / (10 * DAY))}`;
       const sp = ship.spec;
-      const key = `${where}|${sp.dryMass}:${sp.propellantCapacity}:${sp.sail.area}:${sp.ion.thrust}:${sp.ion.isp}|${Math.round(ship.propellant / 1000)}|${ready ? `${reputation.version}:${s.year}` : "-"}`;
+      const key = `${where}|${sp.dryMass}:${sp.propellantCapacity}:${sp.sail.area}:${sp.ion.thrust}:${sp.ion.isp}|${Math.round(ship.propellant / 1000)}|${st ? `${st.repVersion}:${st.flag}:${Math.floor(st.day / 365)}` : "-"}`;
       if (key === last.current) return;
       last.current = key;
       const n = game.world.habitats.length;
       const ports = new Uint8Array(n);
       for (let i = 0; i < n; i++) {
-        if (ready && !reputation.canDock(s, i, game.clock.t)) continue;
-        ports[i] = !ready || s.isSettled(i) ? 2 : 1;
+        if (st && !welcomeIn(st, i)) continue;
+        ports[i] = !st || st.owner[i]! >= 0 ? 2 : 1;
       }
       busy = true;
       nav

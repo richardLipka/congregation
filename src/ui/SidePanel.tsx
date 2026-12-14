@@ -6,7 +6,8 @@ import { TYPE_COLOR } from "../render/colors";
 import { fmtAU, fmtLight } from "./format";
 import type { UiState } from "./store";
 import { ShipStatus } from "./ShipStatus";
-import { MapModeSection, historyDone } from "./SocietyViews";
+import { MapModeSection } from "./SocietyViews";
+import { useTicker } from "./App";
 
 export function SidePanel({
   game,
@@ -29,7 +30,9 @@ export function SidePanel({
     const maxApo = Math.max(...world.lanes.map((l) => apoapsis(l.elements)));
     return { counts, exotic, maxApo };
   }, [world]);
-  const population = historyDone(game.society) ? game.society.totalPopulation() : null;
+  useTicker(1);
+  const st = game.live?.state;
+  const population = st ? st.pop.reduce((a, p) => a + p, 0) : null;
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
