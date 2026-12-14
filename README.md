@@ -45,6 +45,7 @@ npm run dev        # http://localhost:5175  (?seed=13&count=10000, count up to 5
 npm run check      # lint + format + typecheck + unit tests
 npm run test:e2e   # Playwright smoke test
 npm run physics:numbers   # prints the habitat / black hole / propulsion tables used in the spec
+npm run ship-balance      # ratings of the ready-made ship designs side by side
 ```
 
 ## Controls

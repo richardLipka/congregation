@@ -13,11 +13,21 @@ import {
   specOf,
   type ShipDesign,
 } from "../sim/ship/spec";
+import {
+  FITTINGS,
+  FITTING_GROUPS,
+  GROUP_LABEL,
+  MAX_CREW,
+  ROLES,
+  ROLE_LABEL,
+  type Fittings,
+} from "../sim/ship/parts";
+import { rate, type ShipRatings } from "../sim/ship/ratings";
 import { bump } from "./shipActions";
 
 /** Editable fields: label, design key, display unit and its factor to SI. */
 const FIELDS: [string, keyof ShipDesign, string, number, number][] = [
-  ["Hull and holds", "hullMass", "t", 1000, 10],
+  ["Plating and keel", "hullMass", "t", 1000, 10],
   ["Sail area", "sailArea", "km²", 1e6, 5],
   ["Sail film", "sailDensity", "g/m²", 1e-3, 0.1],
   ["Propellant tanks", "propellantCapacity", "t", 1000, 10],
@@ -40,6 +50,8 @@ export function RefitPanel({ game, onClose }: { game: Game; onClose: () => void 
   const full = m.dry + d.propellantCapacity;
   const now = ship.spec;
   const nowFull = now.dryMass + now.propellantCapacity;
+  const after = rate(d);
+  const before = rate(now.design ?? STARTER_DESIGN);
   const row = (label: string, before: string, after: string) => (
     <tr>
       <td>{label}</td>
@@ -90,9 +102,11 @@ export function RefitPanel({ game, onClose }: { game: Game; onClose: () => void 
           </label>
         ))}
       </div>
-      <p className="sub">
-        Dry {fmt(m.dry / 1000, 0)} t = hull {fmt(m.hull / 1000, 0)} + sail {fmt(m.sail / 1000, 0)} + power
-        plant {fmt(m.power / 1000, 0)} + tanks {fmt(m.tanks / 1000, 0)} t
+      <FittingsEditor fittings={d.fittings ?? {}} onChange={(fittings) => setD({ ...d, fittings })} />
+      <p className="sub" data-testid="refit-mass">
+        Dry {fmt(m.dry / 1000, 0)} t = plating {fmt(m.hull / 1000, 0)} + deck frame {fmt(m.frame / 1000, 0)} +
+        fittings {fmt(m.fittings / 1000, 0)} + sail {fmt(m.sail / 1000, 0)} + power plant{" "}
+        {fmt(m.power / 1000, 0)} + tanks {fmt(m.tanks / 1000, 0)} t
       </p>
       <table className="plan-table refit-compare" data-testid="refit-compare">
         <thead>
@@ -127,11 +141,17 @@ export function RefitPanel({ game, onClose }: { game: Game; onClose: () => void 
           )}
         </tbody>
       </table>
+      <RatingsTable before={before} after={after} />
+      {after.faults.length > 0 && (
+        <p className="warn" data-testid="refit-faults">
+          Cannot sail: {after.faults.join("; ")}.
+        </p>
+      )}
       <SailChart d={d} />
       <div className="actions">
         <button
           data-testid="refit-apply"
-          disabled={ship.dockedAt === null || m.dry <= 0}
+          disabled={ship.dockedAt === null || m.dry <= 0 || after.faults.length > 0}
           onClick={() => {
             ship.refit({ ...spec, name: d.name });
             bump(game);
@@ -144,6 +164,107 @@ export function RefitPanel({ game, onClose }: { game: Game; onClose: () => void 
         <button onClick={onClose}>Close</button>
       </div>
     </div>
+  );
+}
+
+/** Fittings by group, each with its count and steppers. */
+function FittingsEditor({ fittings, onChange }: { fittings: Fittings; onChange: (f: Fittings) => void }) {
+  const set = (key: string, n: number) => {
+    const next = { ...fittings };
+    if (n > 0) next[key] = n;
+    else delete next[key];
+    onChange(next);
+  };
+  const count = Object.values(fittings).reduce((a, b) => a + b, 0);
+  return (
+    <details className="fittings" data-testid="refit-fittings">
+      <summary>Fittings ({count})</summary>
+      {FITTING_GROUPS.map((g) => (
+        <div key={g} className="fitting-group">
+          <h4>{GROUP_LABEL[g]}</h4>
+          {FITTINGS.filter((k) => k.group === g).map((k) => {
+            const n = fittings[k.key] ?? 0;
+            return (
+              <div key={k.key} className={n ? "fitting on" : "fitting"} title={k.note}>
+                <span>{k.label}</span>
+                <span className="sub">
+                  {fmt(k.mass / 1000, 1)} t{k.tiles ? `, ${k.tiles} m²` : ", hull"}
+                </span>
+                <button
+                  data-testid={`fit-less-${k.key}`}
+                  disabled={n === 0}
+                  onClick={() => set(k.key, n - 1)}
+                >
+                  −
+                </button>
+                <b data-testid={`fit-${k.key}`}>{n}</b>
+                <button data-testid={`fit-more-${k.key}`} onClick={() => set(k.key, n + 1)}>
+                  +
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </details>
+  );
+}
+
+const days = (v: number) => (v === Infinity ? "∞" : `${Math.floor(v)} d`);
+const pct = (v: number) => `${Math.round(v * 100)} %`;
+const mw = (v: number) => `${fmt(v / 1e6, 1)} MW`;
+
+/** What the fittings give: crew, endurance, comfort, cargo, heat and guns, now and after the refit. */
+function RatingsTable({ before, after }: { before: ShipRatings; after: ShipRatings }) {
+  const rows: [string, (r: ShipRatings) => string, string?][] = [
+    ["Crew", (r) => `${r.crew.total} / ${r.crew.berths} berths`, `at most ${MAX_CREW}, all named`],
+    ["Stores last", (r) => days(r.life.days), "air, water and food not made aboard"],
+    ["Fresh food", (r) => pct(r.life.fresh)],
+    ["Comfort", (r) => pct(r.comfort.comfort), "space, privacy, food and spin gravity: sets morale"],
+    ["Cargo", (r) => `${fmt(r.cargo.volume, 0)} m³`],
+    ["Sail a꜀, laden", (r) => `${fmt(r.flight.sailLaden * 1000)} mm/s²`, "holds full at 0.4 t/m³"],
+    ["Cooling", (r) => mw(r.heat.shed), `radiators`],
+    ["Spare at full thrust", (r) => mw(r.heat.cruiseMargin), "below zero the drive must throttle"],
+    ["Guns", (r) => (r.guns.guns ? `${r.guns.guns}, ${fmt(r.guns.sustained, 0)}/min` : "none")],
+    [
+      "Fire, sustained",
+      (r) => (r.guns.guns ? `${fmt(r.guns.weight / 1e6, 0)} MJ/min (${r.guns.limit})` : "–"),
+      "drive idle: its plant feeds the guns; limited by heat, power or the guns' cadence",
+    ],
+    [
+      "Full fire for",
+      (r) =>
+        r.guns.guns
+          ? r.guns.burst === Infinity
+            ? "as long as slugs last"
+            : `${fmt(r.guns.burst / 60, 1)} min`
+          : "–",
+      "until barrels and heat sinks are full",
+    ],
+    ["Fittings worth", (r) => `${fmt(r.cost / 1000, 1)} kq`],
+  ];
+  const roles = ROLES.filter((k) => after.crew.needed[k] > 0)
+    .map((k) => `${ROLE_LABEL[k]} ${after.crew.needed[k]}`)
+    .join(", ");
+  return (
+    <>
+      <table className="plan-table refit-compare" data-testid="refit-ratings">
+        <tbody>
+          {rows.map(([label, f, tip]) => (
+            <tr key={label} title={tip}>
+              <td>{label}</td>
+              <td className="sub">{f(before)}</td>
+              <td>
+                <b>{f(after)}</b>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="sub" data-testid="refit-crew">
+        Hands: {roles}
+      </p>
+    </>
   );
 }
 

@@ -1,4 +1,5 @@
 import { AU, C, G0, SUN_LUMINOSITY } from "../constants";
+import { FRAME_PER_TILE, fittingTotals, type Fittings } from "./parts";
 
 /** Within this distance of a habitat the ship may dock by matching velocity (paid in propellant). */
 export const DOCK_RANGE = 1e8;
@@ -38,8 +39,13 @@ export interface ShipSpec {
  */
 export interface ShipDesign {
   name: string;
-  /** Hull, crew, holds and cargo (kg). */
+  /**
+   * Hull plating and structure beyond the frame of the decks (kg): armour, keel, and whatever the
+   * fittings do not account for.
+   */
   hullMass: number;
+  /** Fittings aboard: quarters, life support, holds, radiators, guns, specialist rooms (parts.ts). */
+  fittings?: Fittings;
   /** Sail area (m²), areal density (kg/m²) and efficiency (share of the ideal 2·P·A force). */
   sailArea: number;
   sailDensity: number;
@@ -58,7 +64,10 @@ export interface ShipDesign {
 export const TANK_FRACTION = 0.05;
 
 export interface MassBreakdown {
+  /** Plating (the design's hullMass), the frame of the decks and the fittings. */
   hull: number;
+  frame: number;
+  fittings: number;
   sail: number;
   power: number;
   tanks: number;
@@ -70,7 +79,28 @@ export function massBreakdown(d: ShipDesign): MassBreakdown {
   const ve = d.isp * G0;
   const power = (d.ionThrust * ve) / (2 * d.ionEfficiency) / d.specificPower;
   const tanks = TANK_FRACTION * d.propellantCapacity;
-  return { hull: d.hullMass, sail, power, tanks, dry: d.hullMass + sail + power + tanks };
+  const t = fittingTotals(d.fittings ?? {});
+  const frame = t.tiles * FRAME_PER_TILE;
+  return {
+    hull: d.hullMass,
+    frame,
+    fittings: t.mass,
+    sail,
+    power,
+    tanks,
+    dry: d.hullMass + frame + t.mass + sail + power + tanks,
+  };
+}
+
+/**
+ * A design with fittings whose plating is what is left of a given dry mass (the presets keep the flight
+ * figures they had before fittings were modelled). Fails if the fittings do not fit in that mass.
+ */
+export function fitted(d: ShipDesign, fittings: Fittings, dry = massBreakdown(d).dry): ShipDesign {
+  const bare = massBreakdown({ ...d, hullMass: 0, fittings });
+  const hullMass = dry - bare.dry;
+  if (hullMass < 0) throw new Error(`${d.name}: fittings outweigh the dry mass by ${-hullMass} kg`);
+  return { ...d, fittings, hullMass };
 }
 
 /** The flight characteristics of a design. */
@@ -99,13 +129,30 @@ const STARTER_PARTS = {
 /**
  * Starter sunjammer: 400 t dry (a 120 km² sail of 1 g/m² is 120 t, the 49 MW power plant 49 t, tanks
  * 10 t), 200 t propellant, 2 kN ion drive at 3,500 s. Gives ~3.3 mm/s² from the ion drive, ~1.5 mm/s²
- * characteristic sail acceleration and ~14 km/s of ion Δv.
+ * characteristic sail acceleration and ~14 km/s of ion Δv. A trader and explorer for a crew of nine:
+ * holds of 240 m³, one light gun, radiators for the drive's waste heat, and plating for the rest.
  */
-export const STARTER_DESIGN: ShipDesign = {
-  name: "Kestrel Wake",
-  ...STARTER_PARTS,
-  hullMass: 4.0e5 - massBreakdown({ name: "", hullMass: 0, ...STARTER_PARTS }).dry,
-};
+export const STARTER_DESIGN: ShipDesign = fitted(
+  { name: "Kestrel Wake", ...STARTER_PARTS, hullMass: 0 },
+  {
+    bridge: 1,
+    bunkroom: 2,
+    cabin: 1,
+    galley: 1,
+    airplant: 1,
+    recycler: 1,
+    hydroponics: 1,
+    stores: 1,
+    hold: 4,
+    pressHold: 1,
+    radiator: 6,
+    sink: 1,
+    lightGun: 1,
+    magazine: 1,
+    infirmary: 1,
+  },
+  4.0e5,
+);
 
 export const STARTER_SHIP: ShipSpec = specOf(STARTER_DESIGN);
 
@@ -115,42 +162,157 @@ export const SHIP_PRESETS: { label: string; note: string; design: ShipDesign }[]
   {
     label: "Gossamer clipper",
     note: "a vast light sail and a small drive: slow to brake, almost no propellant",
-    design: {
-      ...STARTER_DESIGN,
-      name: "Gossamer",
-      hullMass: 1.5e5,
-      sailArea: 4.0e8,
-      sailDensity: 0.0006,
-      propellantCapacity: 8.0e4,
-      ionThrust: 800,
-      isp: 4000,
-    },
+    design: fitted(
+      {
+        ...STARTER_DESIGN,
+        name: "Gossamer",
+        hullMass: 1.5e5,
+        fittings: {},
+        sailArea: 4.0e8,
+        sailDensity: 0.0006,
+        propellantCapacity: 8.0e4,
+        ionThrust: 800,
+        isp: 4000,
+      },
+      {
+        bridge: 1,
+        bunkroom: 1,
+        cabin: 3,
+        airplant: 1,
+        recycler: 1,
+        hydroponics: 1,
+        stores: 1,
+        hold: 2,
+        radiator: 3,
+      },
+    ),
   },
   {
     label: "Bulk hauler",
     note: "heavy holds: needs a big sail and a big tank to move at all",
-    design: {
-      ...STARTER_DESIGN,
-      name: "Long Haul",
-      hullMass: 1.2e6,
-      sailArea: 2.5e8,
-      propellantCapacity: 5.0e5,
-      ionThrust: 6000,
-      isp: 3000,
-    },
+    design: fitted(
+      {
+        ...STARTER_DESIGN,
+        name: "Long Haul",
+        hullMass: 1.2e6,
+        fittings: {},
+        sailArea: 2.5e8,
+        propellantCapacity: 5.0e5,
+        ionThrust: 6000,
+        isp: 3000,
+      },
+      {
+        bridge: 1,
+        bunkroom: 2,
+        cabin: 2,
+        galley: 1,
+        airplant: 1,
+        recycler: 1,
+        hydroponics: 1,
+        stores: 2,
+        hold: 30,
+        pressHold: 2,
+        coldHold: 2,
+        radiator: 14,
+      },
+    ),
   },
   {
     label: "Courier",
     note: "small sail, strong high-Isp drive and a light hull: fast ion transfers",
+    design: fitted(
+      {
+        ...STARTER_DESIGN,
+        name: "Swift Errand",
+        hullMass: 1.2e5,
+        fittings: {},
+        sailArea: 4.0e7,
+        propellantCapacity: 2.5e5,
+        ionThrust: 4000,
+        isp: 5000,
+        specificPower: 1500,
+      },
+      {
+        bridge: 1,
+        bunkroom: 2,
+        airplant: 1,
+        recycler: 1,
+        stores: 1,
+        hold: 1,
+        pressHold: 1,
+        vault: 1,
+        hotRadiator: 4,
+        radiator: 1,
+      },
+    ),
+  },
+  {
+    label: "Privateer",
+    note: "crowded and well gunned: big radiators, sinks and armour, small holds, short cruises",
     design: {
       ...STARTER_DESIGN,
-      name: "Swift Errand",
-      hullMass: 1.2e5,
-      sailArea: 4.0e7,
+      name: "Hard Bargain",
+      hullMass: 8.0e4,
+      sailArea: 1.5e8,
       propellantCapacity: 2.5e5,
-      ionThrust: 4000,
-      isp: 5000,
-      specificPower: 1500,
+      ionThrust: 5000,
+      isp: 3000,
+      fittings: {
+        bridge: 1,
+        bunkroom: 4,
+        cabin: 3,
+        galley: 1,
+        airplant: 2,
+        recycler: 2,
+        stores: 1,
+        hold: 2,
+        radiator: 4,
+        hotRadiator: 2,
+        sink: 4,
+        pulse: 3,
+        gun: 5,
+        lightGun: 2,
+        magazine: 3,
+        armoury: 1,
+        infirmary: 1,
+        workshop: 1,
+      },
+    },
+  },
+  {
+    label: "Bauble-cracker",
+    note: "long endurance with closed loops and a spun ring; augur, field-reader, salvagers, bone reader",
+    design: {
+      ...STARTER_DESIGN,
+      name: "Patient Lantern",
+      hullMass: 4.0e4,
+      sailArea: 2.0e8,
+      sailDensity: 0.0008,
+      propellantCapacity: 3.0e5,
+      ionThrust: 3000,
+      isp: 4500,
+      specificPower: 1200,
+      fittings: {
+        bridge: 1,
+        bunkroom: 3,
+        ring: 1,
+        galley: 1,
+        airplant: 2,
+        recycler: 2,
+        hydroponics: 4,
+        stores: 2,
+        hold: 2,
+        vault: 2,
+        radiator: 10,
+        lightGun: 2,
+        magazine: 1,
+        infirmary: 1,
+        workshop: 1,
+        observatory: 1,
+        fieldLab: 1,
+        salvage: 1,
+        boneChamber: 1,
+      },
     },
   },
 ];

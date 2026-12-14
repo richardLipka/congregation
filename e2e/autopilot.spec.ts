@@ -137,6 +137,18 @@ test("refit yard: rebuild the sunjammer with a bigger sail", async ({ page }) =>
   const refitted = Number(/Sail a꜀, full\s+[\d.]+ mm\/s²\s+([\d.]+)/.exec(ac)![1]);
   expect(refitted).toBeGreaterThan(6.22);
   expect(refitted).toBeLessThan(2 * 6.22);
+  // Fittings: guns beyond the radiators are held by heat, and a gunner without a berth blocks the refit.
+  await page.getByTestId("refit-fittings").locator("summary").click();
+  await expect(page.getByTestId("refit-ratings")).toContainText("Crew");
+  for (let k = 0; k < 2; k++) await page.getByTestId("fit-more-heavyGun").click();
+  await expect(page.getByTestId("refit-ratings")).toContainText("(heat)");
+  await expect(page.getByTestId("refit-faults")).toContainText("berths");
+  await expect(page.getByTestId("refit-apply")).toBeDisabled();
+  for (let k = 0; k < 2; k++) await page.getByTestId("fit-less-heavyGun").click();
+  // The doubled sail needs more hands than the clipper has berths: a bunk room more.
+  await expect(page.getByTestId("refit-faults")).toContainText("berths");
+  await page.getByTestId("fit-more-bunkroom").click();
+  await expect(page.getByTestId("refit-faults")).toHaveCount(0);
   await page.getByTestId("refit-apply").click();
   await expect(page.getByTestId("ship-status")).toContainText("Gossamer");
   const last = await page.evaluate(() => {

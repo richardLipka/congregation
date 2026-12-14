@@ -117,6 +117,13 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 > **Design:** [ship-systems-design.md](ship-systems-design.md) analyses the ship model for this phase
 > and the next: one budget of mass, power, heat, volume and crew; life support; a crew of 6–20 named
 > people; cargo; railguns limited by heat; combat by range bands; damage control; turn-based boarding.
+>
+> **Done — step 1, fittings and ratings:** 30 fittings (quarters, life support, holds, radiators,
+> reactor, pulse stores and sinks, railguns, specialist rooms) cost mass, deck tiles, power, heat, crew
+> and quoins. The refit yard shows what they give (crew by role, stores, comfort, cargo, cooling,
+> sustained fire and what limits it) and refuses a design that cannot sail. Six archetypes, among them a
+> privateer and a bauble-cracker; `npm run ship-balance` compares them (src/sim/ship/parts.ts,
+> ratings.ts).
 
 * **Top-down ship view** (ortho camera): deck grid, rooms, crew walking (rot.js A\*), jobs and needs (utility AI).
 * Ship editor on the same grid; the ship layout is the single model reused by combat damage and boarding maps.

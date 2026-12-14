@@ -342,7 +342,8 @@ ship counts today) gain templates of these, so the ships the player meets are bu
 
 ## 12. Build order
 
-1. **Part model and ratings:** extend ShipDesign into parts with the properties of §2. Compute the
+1. **Part model and ratings** (done: src/sim/ship/parts.ts, ratings.ts, the refit yard, `npm run
+   ship-balance`): extend ShipDesign into parts with the properties of §2. Compute the
    ratings, show them in the refit yard, and add the balance script. No new views yet.
 2. **Deck grid and editor:** tiles, rooms, doors, interior parts; external hardpoints. Top-down view.
 3. **Crew and life support:** named crew hired in ports from the live world's people, with roles
