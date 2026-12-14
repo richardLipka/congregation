@@ -19,6 +19,9 @@ Design docs:
   techniques and prioritized suggestions for the simulation and each habitat's history
 - [Sails, directions and ship design](docs/navigation-sails.md): where the sail helps, how sail size
   changes the push, ship designs
+- [Ship systems](docs/ship-systems-design.md): life support, a small named crew (augur, bone reader),
+  cargo, power and heat, railguns and their cooling, long-range real-time combat, damage control, and
+  turn-based boarding
 - [History engine design](docs/history-engine-design.md): the engine of the Occupation, day by day
   for 800 years and on through play: leaders with traits, courts and regencies, wars on real transfers,
   baubles with hidden opening cycles, mining, plagues, faiths, guilds, pirates, AIs, factions, markets

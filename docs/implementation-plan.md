@@ -113,6 +113,11 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 > prices are the hook for the Phase 4 economy.
 
 ### Phase 4: Ship management and economy
+
+> **Design:** [ship-systems-design.md](ship-systems-design.md) analyses the ship model for this phase
+> and the next: one budget of mass, power, heat, volume and crew; life support; a crew of 6–20 named
+> people; cargo; railguns limited by heat; combat by range bands; damage control; turn-based boarding.
+
 * **Top-down ship view** (ortho camera): deck grid, rooms, crew walking (rot.js A\*), jobs and needs (utility AI).
 * Ship editor on the same grid; the ship layout is the single model reused by combat damage and boarding maps.
 * Modules: reactor, radiators, propellant tanks, sail (area, a_c, damage), holds, crew quarters, sensors, weapons.
