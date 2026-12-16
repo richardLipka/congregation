@@ -1208,3 +1208,145 @@ button.link:hover {
 .fitting button {
   padding: 0 4px;
 }
+
+/* Deck plan: the top-down view of the ship and its editor. */
+.deck-plan {
+  position: absolute;
+  top: 70px;
+  left: 270px;
+  right: 310px;
+  max-height: calc(100% - 34vh - 90px);
+  overflow-y: auto;
+  padding: 6px 10px 8px;
+  z-index: 7;
+}
+.deck-plan .close {
+  margin-left: auto;
+}
+.deck-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.deck-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px;
+  gap: 10px;
+}
+.deck-svg {
+  width: 100%;
+  background: #060a12;
+  border: 1px solid var(--border);
+  touch-action: none;
+  user-select: none;
+}
+.deck-svg.tool-corridor,
+.deck-svg.tool-shaft {
+  cursor: crosshair;
+}
+.deck-svg .grid {
+  fill: none;
+  stroke: #111b29;
+  stroke-width: 1;
+}
+.deck-svg .corridor,
+.deck-legend i.corridor {
+  fill: #3b4c66;
+  background: #3b4c66;
+}
+.deck-svg .void {
+  fill: #141d2b;
+}
+.deck-svg .shaft,
+.deck-legend i.shaft {
+  fill: #4a5a72;
+  background: #4a5a72;
+}
+.deck-svg .room {
+  stroke: #9fb3c8;
+  stroke-width: 2;
+}
+.deck-svg .deck-room {
+  cursor: grab;
+}
+.deck-svg .deck-room text,
+.deck-svg .ghost text {
+  fill: #e4edf7;
+  pointer-events: none;
+}
+.deck-svg .deck-room.sel .room {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.deck-svg .deck-room.cut .room {
+  stroke: #f06a5e;
+  stroke-dasharray: 5 3;
+}
+.deck-svg .deck-room.lifted {
+  opacity: 0.35;
+}
+.deck-svg .ghost {
+  opacity: 0.75;
+  pointer-events: none;
+}
+.deck-svg .ghost.bad .room {
+  stroke: #f06a5e;
+}
+.deck-svg .ghost.ok .room {
+  stroke: #7fd18b;
+}
+.deck-svg .door {
+  stroke: #e9c46a;
+  stroke-width: 4;
+  pointer-events: none;
+}
+.deck-side h4 {
+  margin: 6px 0 2px;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.deck-unplaced button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-bottom: 2px;
+}
+.deck-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  margin: 6px 0;
+}
+.deck-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  vertical-align: -1px;
+  border: 1px solid #9fb3c8;
+}
+.deck-side .hint {
+  font-size: 11px;
+}
+.deck-svg .hull {
+  fill: none;
+  stroke: #c9d6e6;
+  stroke-width: 4;
+  stroke-linecap: square;
+  pointer-events: none;
+}
+.deck-legend i.hull {
+  background: none;
+  border: none;
+  border-top: 3px solid #c9d6e6;
+  height: 6px;
+}
+.deck-svg .deck-room.exposed .room {
+  stroke: #f0a35e;
+  stroke-width: 3;
+}

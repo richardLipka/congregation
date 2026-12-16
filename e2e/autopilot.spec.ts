@@ -125,7 +125,14 @@ test("refit yard: rebuild the sunjammer with a bigger sail", async ({ page }) =>
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/?year=800");
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
-  await page.evaluate(() => (window as unknown as Hook).__congregation.store.set({ paused: true }));
+  // Headless rendering of 10k habitats is slow; the yard does not need orbits or traffic.
+  await page.evaluate(() =>
+    (window as unknown as Hook).__congregation.store.set({
+      paused: true,
+      showOrbits: false,
+      showTraffic: false,
+    }),
+  );
 
   await page.getByTestId("open-refit").click();
   await expect(page.getByTestId("sail-chart")).toBeVisible();
@@ -156,5 +163,60 @@ test("refit yard: rebuild the sunjammer with a bigger sail", async ({ page }) =>
     return ev[ev.length - 1]!.text;
   });
   expect(last).toContain("Refitted as the Gossamer");
+  expect(errors).toEqual([]);
+});
+
+test("deck plan: rooms on a grid, cut off and rejoined, a second deck", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/?year=800");
+  await expect(page.getByTestId("ship-status")).toContainText("Docked at");
+  await page.evaluate(() =>
+    (window as unknown as Hook).__congregation.store.set({
+      paused: true,
+      showOrbits: false,
+      showTraffic: false,
+    }),
+  );
+
+  // The read-only plan of the ship as it is.
+  await page.getByTestId("open-ship-plan").click();
+  await expect(page.getByTestId("deck-room")).toHaveCount(17);
+  await expect(page.getByTestId("deck-tool-corridor")).toHaveCount(0);
+  await page.getByTestId("deck-close").click();
+
+  await page.getByTestId("open-refit").click();
+  await page.getByTestId("open-deck-plan").click();
+  await expect(page.getByTestId("deck-room")).toHaveCount(17);
+  await expect(page.getByTestId("deck-protection")).toContainText("no vital room on the hull");
+  // Drag the aftmost room into open space: it is cut off from the bridge and the refit is refused.
+  const svg = page.getByTestId("deck-svg");
+  const box = (await svg.boundingBox())!;
+  const tile = box.width / 48;
+  const rooms = await page
+    .locator('[data-testid="deck-room"] rect')
+    .evaluateAll((rs) => rs.map((r) => [Number(r.getAttribute("x")) / 18, Number(r.getAttribute("y")) / 18]));
+  const [ax, ay] = rooms.reduce((a, b) => (b[0]! > a[0]! ? b : a));
+  await page.mouse.move(box.x + (ax! + 0.5) * tile, box.y + (ay! + 0.5) * tile);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40.5 * tile, box.y + 18.5 * tile, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId("deck-faults")).toContainText("cut off");
+  await expect(page.getByTestId("refit-faults")).toContainText("cut off from the bridge");
+  await expect(page.getByTestId("refit-apply")).toBeDisabled();
+  await page.getByTestId("deck-auto").click();
+  await expect(page.getByTestId("deck-faults")).toHaveCount(0);
+
+  // More holds than one deck takes: a second deck opens, joined by a shaft.
+  await page.getByTestId("refit-fittings").locator("summary").click();
+  for (let k = 0; k < 16; k++) await page.getByTestId("fit-more-hold").click();
+  await expect(page.getByTestId("deck-tab-1")).toBeVisible();
+  await page.getByTestId("deck-tab-1").click();
+  await expect(page.getByTestId("deck-shaft")).toHaveCount(1);
+  await expect(page.getByTestId("deck-faults")).toHaveCount(0);
+  await page.getByTestId("refit-apply").click();
+  await page.getByTestId("open-ship-plan").click();
+  await expect(page.getByTestId("deck-tab-1")).toBeVisible();
   expect(errors).toEqual([]);
 });

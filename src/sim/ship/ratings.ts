@@ -1,4 +1,5 @@
 import { AU, DAY } from "../constants";
+import { checkLayout, type DeckCheck } from "./deck";
 import {
   MAX_CREW,
   ROLES,
@@ -66,6 +67,8 @@ export interface ShipRatings {
   /** Price of the fittings in quoins and ship parts. */
   cost: number;
   parts: number;
+  /** The deck plan's check (null for a design without one). */
+  deck: DeckCheck | null;
   /** Problems that keep the design from sailing. */
   faults: string[];
 }
@@ -98,6 +101,13 @@ export function rate(d: ShipDesign): ShipRatings {
   if (totals.shed < totals.load) faults.push("radiators cannot shed even the hotel load");
   if (life.days < 30) faults.push(`stores last only ${Math.floor(life.days)} days`);
   if (mass.hull < 0) faults.push("negative plating");
+  const deck = d.deck ? checkLayout(d.deck, d.fittings ?? {}) : null;
+  if (deck) {
+    const unplaced = Object.values(deck.unplaced).reduce((a, b) => a + b, 0);
+    if (unplaced) faults.push(`${unplaced} room${unplaced > 1 ? "s" : ""} not on the deck plan`);
+    if (deck.cutOff.length)
+      faults.push(`${deck.cutOff.length} room${deck.cutOff.length > 1 ? "s" : ""} cut off from the bridge`);
+  }
   return {
     mass,
     totals,
@@ -125,6 +135,7 @@ export function rate(d: ShipDesign): ShipRatings {
     guns,
     cost: totals.cost,
     parts: totals.parts,
+    deck,
     faults,
   };
 }

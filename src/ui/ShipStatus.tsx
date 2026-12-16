@@ -1,5 +1,8 @@
 import { useState } from "react";
 import type { Game } from "../game";
+import { autoLayout } from "../sim/ship/deck";
+import { STARTER_DESIGN } from "../sim/ship/spec";
+import { DeckPlan } from "./DeckPlan";
 import { RefitPanel } from "./RefitPanel";
 import { PHASE_LABEL } from "../sim/nav/autopilot";
 import { controlAt } from "../sim/ship/plan";
@@ -15,6 +18,7 @@ import type { UiState } from "./store";
 export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; onFollow: () => void }) {
   useTicker(5);
   const [refit, setRefit] = useState(false);
+  const [plan, setPlan] = useState(false);
   const { ship, world, clock } = game;
   const s = ship.state;
   const spec = ship.spec;
@@ -114,6 +118,14 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
             ⛽ Refuel
           </button>
         )}
+        <button
+          className={plan ? "active" : ""}
+          onClick={() => setPlan(!plan)}
+          data-testid="open-ship-plan"
+          title="The ship's decks, rooms and what is on its hull"
+        >
+          ▦ Decks
+        </button>
         {ship.dockedAt !== null && (
           <button
             className={refit ? "active" : ""}
@@ -126,6 +138,17 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
         )}
       </div>
       {refit && ship.dockedAt !== null && <RefitPanel game={game} onClose={() => setRefit(false)} />}
+      {plan && !refit && (
+        <DeckPlan
+          title={ship.spec.name}
+          fittings={(ship.spec.design ?? STARTER_DESIGN).fittings ?? {}}
+          layout={
+            (ship.spec.design ?? STARTER_DESIGN).deck ??
+            autoLayout((ship.spec.design ?? STARTER_DESIGN).fittings ?? {})
+          }
+          onClose={() => setPlan(false)}
+        />
+      )}
     </section>
   );
 }

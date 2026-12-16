@@ -22,7 +22,9 @@ import {
   ROLE_LABEL,
   type Fittings,
 } from "../sim/ship/parts";
+import { autoLayout, syncLayout } from "../sim/ship/deck";
 import { rate, type ShipRatings } from "../sim/ship/ratings";
+import { DeckPlan } from "./DeckPlan";
 import { bump } from "./shipActions";
 
 /** Editable fields: label, design key, display unit and its factor to SI. */
@@ -50,6 +52,7 @@ export function RefitPanel({ game, onClose }: { game: Game; onClose: () => void 
   const full = m.dry + d.propellantCapacity;
   const now = ship.spec;
   const nowFull = now.dryMass + now.propellantCapacity;
+  const [plan, setPlan] = useState(false);
   const after = rate(d);
   const before = rate(now.design ?? STARTER_DESIGN);
   const row = (label: string, before: string, after: string) => (
@@ -102,7 +105,24 @@ export function RefitPanel({ game, onClose }: { game: Game; onClose: () => void 
           </label>
         ))}
       </div>
-      <FittingsEditor fittings={d.fittings ?? {}} onChange={(fittings) => setD({ ...d, fittings })} />
+      <FittingsEditor
+        fittings={d.fittings ?? {}}
+        onChange={(fittings) =>
+          setD({ ...d, fittings, deck: syncLayout(d.deck ?? autoLayout(d.fittings ?? {}), fittings) })
+        }
+      />
+      <button className={plan ? "active" : ""} onClick={() => setPlan(!plan)} data-testid="open-deck-plan">
+        ▦ Deck plan
+      </button>
+      {plan && (
+        <DeckPlan
+          title={`${d.name}, refitting`}
+          fittings={d.fittings ?? {}}
+          layout={d.deck ?? autoLayout(d.fittings ?? {})}
+          onChange={(deck) => setD({ ...d, deck })}
+          onClose={() => setPlan(false)}
+        />
+      )}
       <p className="sub" data-testid="refit-mass">
         Dry {fmt(m.dry / 1000, 0)} t = plating {fmt(m.hull / 1000, 0)} + deck frame {fmt(m.frame / 1000, 0)} +
         fittings {fmt(m.fittings / 1000, 0)} + sail {fmt(m.sail / 1000, 0)} + power plant{" "}
@@ -222,6 +242,14 @@ function RatingsTable({ before, after }: { before: ShipRatings; after: ShipRatin
     ["Fresh food", (r) => pct(r.life.fresh)],
     ["Comfort", (r) => pct(r.comfort.comfort), "space, privacy, food and spin gravity: sets morale"],
     ["Cargo", (r) => `${fmt(r.cargo.volume, 0)} m³`],
+    [
+      "Protection",
+      (r) =>
+        r.deck
+          ? `${pct(r.deck.exposure.protection)}${r.deck.exposure.vitalOnHull.length ? `, ${r.deck.exposure.vitalOnHull.length} vital on the hull` : ""}`
+          : "–",
+      "share of the vital rooms' walls inside the ship rather than on the hull",
+    ],
     ["Sail a꜀, laden", (r) => `${fmt(r.flight.sailLaden * 1000)} mm/s²`, "holds full at 0.4 t/m³"],
     ["Cooling", (r) => mw(r.heat.shed), `radiators`],
     ["Spare at full thrust", (r) => mw(r.heat.cruiseMargin), "below zero the drive must throttle"],

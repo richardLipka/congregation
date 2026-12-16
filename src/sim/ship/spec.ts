@@ -1,4 +1,5 @@
 import { AU, C, G0, SUN_LUMINOSITY } from "../constants";
+import { autoLayout, openTiles, type DeckLayout } from "./deck";
 import { FRAME_PER_TILE, fittingTotals, type Fittings } from "./parts";
 
 /** Within this distance of a habitat the ship may dock by matching velocity (paid in propellant). */
@@ -46,6 +47,8 @@ export interface ShipDesign {
   hullMass: number;
   /** Fittings aboard: quarters, life support, holds, radiators, guns, specialist rooms (parts.ts). */
   fittings?: Fittings;
+  /** Where the interior fittings sit: rooms on decks, corridors and shafts (deck.ts). */
+  deck?: DeckLayout;
   /** Sail area (m²), areal density (kg/m²) and efficiency (share of the ideal 2·P·A force). */
   sailArea: number;
   sailDensity: number;
@@ -80,7 +83,7 @@ export function massBreakdown(d: ShipDesign): MassBreakdown {
   const power = (d.ionThrust * ve) / (2 * d.ionEfficiency) / d.specificPower;
   const tanks = TANK_FRACTION * d.propellantCapacity;
   const t = fittingTotals(d.fittings ?? {});
-  const frame = t.tiles * FRAME_PER_TILE;
+  const frame = (t.tiles + (d.deck ? openTiles(d.deck) : 0)) * FRAME_PER_TILE;
   return {
     hull: d.hullMass,
     frame,
@@ -96,12 +99,20 @@ export function massBreakdown(d: ShipDesign): MassBreakdown {
  * A design with fittings whose plating is what is left of a given dry mass (the presets keep the flight
  * figures they had before fittings were modelled). Fails if the fittings do not fit in that mass.
  */
-export function fitted(d: ShipDesign, fittings: Fittings, dry = massBreakdown(d).dry): ShipDesign {
-  const bare = massBreakdown({ ...d, hullMass: 0, fittings });
+export function fitted(
+  d: ShipDesign,
+  fittings: Fittings,
+  dry = massBreakdown({ ...d, deck: undefined }).dry,
+): ShipDesign {
+  const deck = autoLayout(fittings);
+  const bare = massBreakdown({ ...d, hullMass: 0, fittings, deck });
   const hullMass = dry - bare.dry;
   if (hullMass < 0) throw new Error(`${d.name}: fittings outweigh the dry mass by ${-hullMass} kg`);
-  return { ...d, fittings, hullMass };
+  return { ...d, fittings, deck, hullMass };
 }
+
+/** A design with its rooms laid out automatically. */
+export const withDeck = (d: ShipDesign): ShipDesign => ({ ...d, deck: autoLayout(d.fittings ?? {}) });
 
 /** The flight characteristics of a design. */
 export function specOf(d: ShipDesign): ShipSpec {
@@ -249,7 +260,7 @@ export const SHIP_PRESETS: { label: string; note: string; design: ShipDesign }[]
   {
     label: "Privateer",
     note: "crowded and well gunned: big radiators, sinks and armour, small holds, short cruises",
-    design: {
+    design: withDeck({
       ...STARTER_DESIGN,
       name: "Hard Bargain",
       hullMass: 8.0e4,
@@ -277,12 +288,12 @@ export const SHIP_PRESETS: { label: string; note: string; design: ShipDesign }[]
         infirmary: 1,
         workshop: 1,
       },
-    },
+    }),
   },
   {
     label: "Bauble-cracker",
     note: "long endurance with closed loops and a spun ring; augur, field-reader, salvagers, bone reader",
-    design: {
+    design: withDeck({
       ...STARTER_DESIGN,
       name: "Patient Lantern",
       hullMass: 4.0e4,
@@ -313,7 +324,7 @@ export const SHIP_PRESETS: { label: string; note: string; design: ShipDesign }[]
         salvage: 1,
         boneChamber: 1,
       },
-    },
+    }),
   },
 ];
 

@@ -118,12 +118,22 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 > and the next: one budget of mass, power, heat, volume and crew; life support; a crew of 6–20 named
 > people; cargo; railguns limited by heat; combat by range bands; damage control; turn-based boarding.
 >
-> **Done — step 1, fittings and ratings:** 30 fittings (quarters, life support, holds, radiators,
+> **Done — step 1, fittings and ratings:** 29 fittings (quarters, life support, holds, radiators,
 > reactor, pulse stores and sinks, railguns, specialist rooms) cost mass, deck tiles, power, heat, crew
 > and quoins. The refit yard shows what they give (crew by role, stores, comfort, cargo, cooling,
 > sustained fire and what limits it) and refuses a design that cannot sail. Six archetypes, among them a
 > privateer and a bauble-cracker; `npm run ship-balance` compares them (src/sim/ship/parts.ts,
 > ratings.ts).
+>
+> **Done — step 2, deck plan:** the interior fittings are rooms of fixed footprints on a 1 m grid,
+> deck by deck, joined by halls and by shafts through every deck. Doors follow from where rooms touch
+> each other or a hall, so rooms may open only onto their neighbours; a room the bridge cannot reach
+> keeps the ship in port. Every fitting has a vitality (vital, important, useful, expendable), and the
+> plan rates how much vital wall faces space: hits come in through the hull. The automatic layout grows
+> like an onion: crossing halls, the vital rooms round them, a ring hall with spokes, and the holds,
+> stores and sinks outside as the shell. The editor moves, turns and stows rooms, paints halls, adds
+> shafts and decks, and shows the hull and any exposed vital room. Halls and shafts add frame mass. The
+> same plan, read-only, is the top-down view of the ship (src/sim/ship/deck.ts, src/ui/DeckPlan.tsx).
 
 * **Top-down ship view** (ortho camera): deck grid, rooms, crew walking (rot.js A\*), jobs and needs (utility AI).
 * Ship editor on the same grid; the ship layout is the single model reused by combat damage and boarding maps.

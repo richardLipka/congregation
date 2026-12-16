@@ -345,7 +345,9 @@ ship counts today) gain templates of these, so the ships the player meets are bu
 1. **Part model and ratings** (done: src/sim/ship/parts.ts, ratings.ts, the refit yard, `npm run
    ship-balance`): extend ShipDesign into parts with the properties of §2. Compute the
    ratings, show them in the refit yard, and add the balance script. No new views yet.
-2. **Deck grid and editor:** tiles, rooms, doors, interior parts; external hardpoints. Top-down view.
+2. **Deck grid and editor** (done: src/sim/ship/deck.ts, src/ui/DeckPlan.tsx; rooms have a vitality and
+   the plan rates their exposure to the hull; external parts are listed as hull mounts until combat
+   gives them hardpoints and arcs): tiles, rooms, doors, interior parts; external hardpoints. Top-down view.
 3. **Crew and life support:** named crew hired in ports from the live world's people, with roles
    and skills, needs, comfort and morale; loops running while flying (at warp, by daily sums); stores
    bought in port. The augur's predicted opening windows (from the engine's bauble beliefs) and the bone
