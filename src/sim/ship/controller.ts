@@ -68,12 +68,21 @@ export class ShipController {
   dockGuard: ((id: number, t: number) => string | null) | null = null;
   onDocked: ((id: number, t: number) => void) | null = null;
 
+  /**
+   * The ship as built. `spec` is the ship as its crew works it: too few or unskilled sail hands trim the
+   * sail less well (lower efficiency) and too few engineers hold the drive below full thrust.
+   */
+  built: ShipSpec;
+  /** How well the crew works the sail and the drive (shares of the built figures). */
+  crewing = { sail: 1, ion: 1 };
+
   constructor(
     public spec: ShipSpec,
     private readonly eph: Ephemeris,
     dockedAt: number,
     t: number,
   ) {
+    this.built = spec;
     this.dockedAt = dockedAt;
     this.state = this.habitatState(dockedAt, t, spec.dryMass + spec.propellantCapacity);
     this.repredict();
@@ -275,7 +284,8 @@ export class ShipController {
   refit(spec: ShipSpec): boolean {
     if (this.dockedAt === null) return false;
     const propellant = Math.min(this.propellant, spec.propellantCapacity);
-    this.spec = spec;
+    this.built = spec;
+    this.spec = crewed(spec, this.crewing);
     this.plan = { segments: [] };
     this.autopilot = null;
     this.state = { ...this.state, mass: spec.dryMass + propellant };
@@ -283,6 +293,15 @@ export class ShipController {
     this.log(`Refitted as the ${spec.name} at`, "info", this.dockedAt);
     this.repredict();
     return true;
+  }
+
+  /** The crew changed: the ship sails and drives as well as its hands can work it. */
+  setCrewing(sail: number, ion: number): void {
+    if (Math.abs(sail - this.crewing.sail) < 1e-9 && Math.abs(ion - this.crewing.ion) < 1e-9) return;
+    this.crewing = { sail, ion };
+    this.spec = crewed(this.built, this.crewing);
+    this.version++;
+    this.repredict();
   }
 
   /** Placeholder until the economy exists (Phase 4): refuel for free while docked. */
@@ -316,4 +335,14 @@ export class ShipController {
     const h = this.eph.stateAt(id, t);
     return { t, r: [h.x, h.y, h.z], v: [h.vx, h.vy, h.vz], mass };
   }
+}
+
+/** A spec as a crew works it: sail efficiency and ion thrust scaled (the exhaust speed stays). */
+export function crewed(spec: ShipSpec, c: { sail: number; ion: number }): ShipSpec {
+  if (c.sail === 1 && c.ion === 1) return spec;
+  return {
+    ...spec,
+    sail: { ...spec.sail, efficiency: spec.sail.efficiency * c.sail },
+    ion: { ...spec.ion, thrust: spec.ion.thrust * c.ion },
+  };
 }

@@ -3,6 +3,7 @@ import type { CaptainAct, LiveRequest, LiveResponse } from "./liveProtocol";
 import type { HabitatDetail, LivePolity, LiveSnapshot } from "./liveState";
 import { mergeHistory, unpackArrays, type HistoryData } from "./record";
 import { HistoryReplay } from "./replay";
+import { augurReadings, type AugurReading, type Enlisted, type Recruit } from "./crewing";
 
 export type LiveStatus = "loading" | "catching-up" | "ready" | "error";
 
@@ -28,7 +29,13 @@ export class LiveHistory {
   stateVersion = 0;
   /** Detail of the habitat last asked for (its market). */
   detail: HabitatDetail | null = null;
+  /** The augur's latest readings of the baubles (asked for with askAugur). */
+  augur: { day: number; craft: number; readings: AugurReading[] } | null = null;
+  /** Called with the hands the world has taken in as people (enlist). */
+  onEnlisted: ((hands: Enlisted[]) => void) | null = null;
   private asking = false;
+  private auguring = false;
+  private augurCraft = 10;
   private stating = false;
   private lastState = 0;
   private dirty = false;
@@ -100,6 +107,18 @@ export class LiveHistory {
     } else if (m.type === "habitat") {
       this.asking = false;
       this.detail = m.detail;
+    } else if (m.type === "enlisted") {
+      this.onEnlisted?.(m.hands);
+      this.dirty = true;
+    } else if (m.type === "fields") {
+      this.auguring = false;
+      const v = this.view;
+      if (v) {
+        const habs = (v.index.baubles ?? []).map((b) => b.habitat);
+        const craft = this.augurCraft;
+        const rs = augurReadings((b) => v.openingsOf(b), habs, m.openSince, Math.min(m.day, v.days), craft);
+        this.augur = { day: m.day, craft, readings: rs };
+      }
     } else if (m.type === "error") {
       this.status = "error";
       this.message = m.message;
@@ -136,6 +155,21 @@ export class LiveHistory {
     if (this.status !== "ready" || this.asking) return;
     this.asking = true;
     this.send({ type: "habitat", habitat });
+  }
+
+  /** The ship's new hands become people of the world; the answer goes to onEnlisted. */
+  enlist(recruits: Recruit[]): boolean {
+    if (this.status !== "ready" || !recruits.length) return false;
+    this.send({ type: "enlist", recruits });
+    return true;
+  }
+
+  /** Ask the augur to read the baubles; the answer replaces `augur`. */
+  askAugur(craft: number): void {
+    if (this.status !== "ready" || this.auguring) return;
+    this.auguring = true;
+    this.augurCraft = craft;
+    this.send({ type: "fields" });
   }
 
   /** A living realm in the latest state. */

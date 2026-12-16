@@ -8,6 +8,8 @@ import type { HistoryReplay } from "./hist/replay";
 import type { LiveHistory } from "./hist/live";
 import { welcomeIn } from "./hist/liveState";
 import { HISTORY_YEARS, dayOfYear, tOfDay } from "./hist/calendar";
+import { ShipsCompany, firstCrew } from "./sim/ship/crew";
+import { shipNeeds, storesPrice } from "./crewLoop";
 import { createUiStore, type Clock, type Store, type UiState } from "./ui/store";
 
 /** Everything the UI and renderer share: the generated world, its ephemeris, UI state and the clock. */
@@ -17,6 +19,8 @@ export interface Game {
   store: Store<UiState>;
   clock: Clock;
   ship: ShipController;
+  /** The ship's company: named hands, the stores they live on and the captain's purse. */
+  company: ShipsCompany;
   /** Where the ship can go from here, and through which refuelling stops (computed in the nav worker). */
   reach: Reach | null;
   /** Recorded history of this world (history engine), loaded when the replay is first opened. */
@@ -29,6 +33,9 @@ export interface Game {
   /** Where and when the game began: an Occupation year, and the player's home habitat. */
   start: { year: number; home: number };
 }
+
+/** Quoins a new captain starts with. */
+export const STARTING_PURSE = 6000;
 
 /** Where a new game begins (history-engine-design.md §13): a year of the Occupation and a home habitat. */
 export interface GameStart {
@@ -68,12 +75,19 @@ export function createGame(
   const year = Math.min(Math.max(Math.round(start.year), 0), HISTORY_YEARS);
   const t0 = tOfDay(dayOfYear(year));
   const ship = new ShipController(STARTER_SHIP, eph, home, t0);
+  // A new captain sails with a first crew from home, full stores and a modest purse.
+  const day0 = Math.floor(dayOfYear(year));
+  const company = new ShipsCompany(day0, STARTING_PURSE);
+  const need = shipNeeds(STARTER_SHIP);
+  company.takeOn(firstCrew(world.config.seed, home, day0, need.totals, need.sailArea, need.plant));
+  company.stores = need.totals.stores;
   const game: Game = {
     world,
     eph,
     store: createUiStore(),
     clock: { t: t0 },
     ship,
+    company,
     reach: null,
     replay: null,
     live: null,
@@ -85,7 +99,12 @@ export function createGame(
     if (!s || welcomeIn(s, id)) return null;
     return `refused by the ${game.live!.polity(s.owner[id]!)?.name ?? "realm"}`;
   };
-  ship.onDocked = (id) => game.live?.act({ kind: "dock", habitat: id });
+  ship.onDocked = (id) => {
+    game.live?.act({ kind: "dock", habitat: id });
+    company.arrive(id, world.config.seed);
+    // The purser takes on stores in every port, as far as the purse allows.
+    company.buyStores(shipNeeds(ship.built).totals.stores, storesPrice(game, id));
+  };
   // Debug / e2e hook.
   (window as unknown as { __congregation: Game }).__congregation = game;
   return game;

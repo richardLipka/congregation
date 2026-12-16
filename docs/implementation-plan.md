@@ -134,6 +134,19 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 > stores and sinks outside as the shell. The editor moves, turns and stows rooms, paints halls, adds
 > shafts and decks, and shows the hull and any exposed vital room. Halls and shafts add frame mass. The
 > same plan, read-only, is the top-down view of the ship (src/sim/ship/deck.ts, src/ui/DeckPlan.tsx).
+>
+> **Done — step 3, crew and life support:** the ship's company is six to twenty named hands with a
+> role, a craft, traits, a wage, morale and health. The hands become people of the live world (born at
+> their port, now and then younger kin of the realm's court), and their deaths and desertions enter
+> the chronicle. They are signed on in ports, where who is looking for a berth depends on the port
+> (augurs and field-readers by the baubles, bone readers hardly anywhere), and paid monthly from the
+> captain's purse. Day by day, at any warp, they eat the stores at sea; comfort, fresh food, pay owed
+> and months at sea set their morale; unhappy hands desert in port, and hunger or lack of air kills.
+> Too few or unskilled sail hands and engineers work the sail and drive below their built figures. The
+> augur reads the recorded openings of the baubles (more years and narrower windows with craft) and
+> foresees the next; news comes by ship, as old as its voyage to the last port, unless a bone reader
+> hears it the day it happens (src/sim/ship/crew.ts, src/hist/crewing.ts, src/crewLoop.ts,
+> src/ui/CrewPanel.tsx).
 
 * **Top-down ship view** (ortho camera): deck grid, rooms, crew walking (rot.js A\*), jobs and needs (utility AI).
 * Ship editor on the same grid; the ship layout is the single model reused by combat damage and boarding maps.

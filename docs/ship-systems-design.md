@@ -348,7 +348,9 @@ ship counts today) gain templates of these, so the ships the player meets are bu
 2. **Deck grid and editor** (done: src/sim/ship/deck.ts, src/ui/DeckPlan.tsx; rooms have a vitality and
    the plan rates their exposure to the hull; external parts are listed as hull mounts until combat
    gives them hardpoints and arcs): tiles, rooms, doors, interior parts; external hardpoints. Top-down view.
-3. **Crew and life support:** named crew hired in ports from the live world's people, with roles
+3. **Crew and life support** (done: src/sim/ship/crew.ts, src/hist/crewing.ts, src/ui/CrewPanel.tsx; the
+   purse, stores and wages are the first of the economy, refits stay free until cargo trading pays for
+   them): named crew hired in ports from the live world's people, with roles
    and skills, needs, comfort and morale; loops running while flying (at warp, by daily sums); stores
    bought in port. The augur's predicted opening windows (from the engine's bauble beliefs) and the bone
    reader's instant news.

@@ -16,6 +16,8 @@ type Hook = {
   __congregationMap: { overview(): void; distance: number; pitch: number; traffic: { visible: number } };
 };
 
+type CrewHook = { __congregation: { company: { hands: { person: number }[] } } };
+
 /** The live world of year 800 (the engine restored from its keyframe): map, habitat society, chronicle. */
 test("live world: realms on the map, a habitat's society and market, the chronicle", async ({ page }) => {
   // The default world's record (about 50 MB) loads and its engine restores in a headless browser that
@@ -81,6 +83,37 @@ test("live world: realms on the map, a habitat's society and market, the chronic
   await expect(page.getByTestId("history-view-year")).toHaveText("now");
   await page.screenshot({ path: "test-results/chronicle.png" });
   await page.keyboard.press("h");
+
+  // The ship's company: named hands who are people of the world, signing on in port, the news.
+  await page.evaluate(() => (window as unknown as Hook).__congregation.store.set({ selected: null }));
+  await page.getByTestId("open-crew").click();
+  await expect(page.getByTestId("crew-panel")).toBeVisible();
+  await expect(page.getByTestId("crew-hand")).toHaveCount(8);
+  await expect(page.getByTestId("crew-working")).toContainText("sail 100 %");
+  await page.waitForFunction(() =>
+    (window as unknown as CrewHook).__congregation.company.hands.every((h) => h.person >= 0),
+  );
+  // The berths are full: pay one off, sign another on.
+  await page.getByTestId("crew-tab-hire").click();
+  await page.getByTestId("crew-hire-0").click();
+  await expect(page.getByTestId("crew-panel")).toContainText("no free berth");
+  await page.getByTestId("crew-tab-crew").click();
+  await page.getByTestId("crew-hand").first().getByRole("button", { name: "pay off" }).click();
+  await expect(page.getByTestId("crew-hand")).toHaveCount(7);
+  await page.getByTestId("crew-tab-hire").click();
+  await page.getByTestId("crew-hire-0").click();
+  await page.getByTestId("crew-tab-crew").click();
+  await expect(page.getByTestId("crew-hand")).toHaveCount(8);
+  await expect(page.getByTestId("crew-log")).toContainText("signs on");
+  await page.waitForFunction(() =>
+    (window as unknown as CrewHook).__congregation.company.hands.every((h) => h.person >= 0),
+  );
+  await page.getByTestId("crew-tab-augur").click();
+  await expect(page.getByTestId("crew-augur")).toContainText(/augur/i);
+  await page.getByTestId("crew-tab-news").click();
+  await expect(page.getByTestId("crew-news").locator("li").first()).toBeVisible();
+  await page.screenshot({ path: "test-results/crew.png" });
+  await page.getByTestId("crew-close").click();
 
   // Merchant sunjammers and railgun food in flight on the map.
   await page.evaluate(() => {

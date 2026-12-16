@@ -22,6 +22,7 @@ import { dayOfT } from "../hist/calendar";
 import { worldCheck } from "../hist/record";
 import { welcomeIn } from "../hist/liveState";
 import { DAYS_PER_YEAR } from "../hist/calendar";
+import { crewTick } from "../crewLoop";
 
 export function App({ game }: { game: Game }) {
   const host = useRef<HTMLDivElement>(null);
@@ -37,6 +38,7 @@ export function App({ game }: { game: Game }) {
 
   useArrivalPause(game);
   useLive(game);
+  useCrew(game);
   useReach(game, nav);
 
   useEffect(() => {
@@ -161,6 +163,9 @@ function useLive(game: Game): void {
         }
         live = new LiveHistory(rec, seed, count, game.start.year, game.start.home, base);
         game.live = live;
+        live.onEnlisted = (hands) => {
+          for (const h of hands) game.company.enlisted(Number(h.key), h.person, h.name);
+        };
         live.subscribe(() => {
           const ui = game.store.get();
           // The replay shows the live history; while it is open, keep the day it shows.
@@ -279,6 +284,14 @@ function useReach(game: Game, nav: NavClient | null): void {
     }, 300);
     return () => clearInterval(id);
   }, [game, nav]);
+}
+
+/** The ship's company lives with the clock. */
+function useCrew(game: Game): void {
+  useEffect(() => {
+    const id = setInterval(() => crewTick(game), 100);
+    return () => clearInterval(id);
+  }, [game]);
 }
 
 /** Re-render a component at a fixed rate (for values driven by the simulation clock). */

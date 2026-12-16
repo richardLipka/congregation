@@ -10,6 +10,7 @@ import { gunzip } from "./replay";
 import type { LiveRequest, LiveResponse } from "./liveProtocol";
 import { habitatDetail, snapshotBuffers, snapshotOf } from "./liveSnapshot";
 import { onDock, onTrade } from "./reputation";
+import { crewLost, enlist } from "./crewing";
 
 /**
  * The live history engine (history-engine-design.md §13): restored from the keyframe before the year
@@ -70,8 +71,17 @@ self.onmessage = async (ev: MessageEvent<LiveRequest>) => {
       post({ type: "habitat", detail }, [detail.prices.buffer as ArrayBuffer]);
     } else if (m.type === "act") {
       if (!engine) return;
-      if (m.act.kind === "dock") onDock(engine, m.act.habitat);
-      else onTrade(engine, m.act.habitat, m.act.good, m.act.units);
+      const a = m.act;
+      if (a.kind === "dock") onDock(engine, a.habitat);
+      else if (a.kind === "trade") onTrade(engine, a.habitat, a.good, a.units);
+      else crewLost(engine, a.person, a.how, a.habitat, a.text);
+    } else if (m.type === "enlist") {
+      if (!engine) return;
+      const e = engine;
+      post({ type: "enlisted", hands: m.recruits.map((r) => enlist(e, r)) });
+    } else if (m.type === "fields") {
+      if (!engine) return;
+      post({ type: "fields", day: engine.day, openSince: Int32Array.from(engine.baubles.openSince) });
     }
   } catch (err) {
     post({ type: "error", message: err instanceof Error ? err.message : String(err) });

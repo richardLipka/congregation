@@ -4,6 +4,7 @@ import { autoLayout } from "../sim/ship/deck";
 import { STARTER_DESIGN } from "../sim/ship/spec";
 import { DeckPlan } from "./DeckPlan";
 import { RefitPanel } from "./RefitPanel";
+import { CrewPanel } from "./CrewPanel";
 import { PHASE_LABEL } from "../sim/nav/autopilot";
 import { controlAt } from "../sim/ship/plan";
 import { DAY } from "../sim/constants";
@@ -19,6 +20,8 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
   useTicker(5);
   const [refit, setRefit] = useState(false);
   const [plan, setPlan] = useState(false);
+  const [crew, setCrew] = useState(false);
+  const company = game.company;
   const { ship, world, clock } = game;
   const s = ship.state;
   const spec = ship.spec;
@@ -64,6 +67,11 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
         <div style={{ width: `${(prop / spec.propellantCapacity) * 100}%` }} />
       </div>
       <dl>
+        <dt>Crew</dt>
+        <dd data-testid="ship-crew">
+          {company.hands.length} · morale {Math.round(company.morale() * 100)} % · {Math.round(company.purse)}{" "}
+          q
+        </dd>
         <dt>Propellant</dt>
         <dd>
           {(prop / 1000).toFixed(1)} / {(spec.propellantCapacity / 1000).toFixed(0)} t
@@ -119,8 +127,22 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
           </button>
         )}
         <button
+          className={crew ? "active" : ""}
+          onClick={() => {
+            setCrew(!crew);
+            setPlan(false);
+          }}
+          data-testid="open-crew"
+          title="The hands, their morale, the stores and the purse; hiring in port; the augur and the news"
+        >
+          ☺ Crew {company.hands.length}
+        </button>
+        <button
           className={plan ? "active" : ""}
-          onClick={() => setPlan(!plan)}
+          onClick={() => {
+            setPlan(!plan);
+            setCrew(false);
+          }}
           data-testid="open-ship-plan"
           title="The ship's decks, rooms and what is on its hull"
         >
@@ -138,6 +160,13 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
         )}
       </div>
       {refit && ship.dockedAt !== null && <RefitPanel game={game} onClose={() => setRefit(false)} />}
+      {crew && !refit && (
+        <CrewPanel
+          game={game}
+          onClose={() => setCrew(false)}
+          onFocus={(h) => game.store.set({ selected: h })}
+        />
+      )}
       {plan && !refit && (
         <DeckPlan
           title={ship.spec.name}
