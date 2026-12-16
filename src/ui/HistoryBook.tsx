@@ -146,7 +146,7 @@ function Dynasties({
             <p className="sub" data-testid="book-houses">
               Houses:{" "}
               {houses.map((h, k) => (
-                <span key={h.family}>
+                <span key={`${h.family}-${k}`}>
                   {k > 0 ? " · " : ""}
                   {h.family}{" "}
                   <span className="sub">
@@ -161,8 +161,9 @@ function Dynasties({
             {reigns
               .slice(-40)
               .reverse()
-              .map((r) => (
-                <li key={r.from}>
+              .map((r, k) => (
+                // Two reigns can begin on one day (a ruler dead on the day of the crowning).
+                <li key={`${r.from}-${r.person}-${k}`}>
                   <button className="link" onClick={() => setPerson(r.person)}>
                     {rp.personName(r.person)}
                   </button>{" "}

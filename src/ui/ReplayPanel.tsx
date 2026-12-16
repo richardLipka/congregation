@@ -370,8 +370,8 @@ function RealmView({
             .filter((r) => r !== now)
             .slice(-5)
             .reverse()
-            .map((r) => (
-              <li key={r.from}>
+            .map((r, k) => (
+              <li key={`${r.from}-${r.person}-${k}`}>
                 {rp.personName(r.person)}{" "}
                 <span className="sub">
                   {yearOf(r.from)}–{yearOf(r.to)}, {REIGN_END[r.end]}
