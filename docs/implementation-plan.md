@@ -148,6 +148,22 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 > hears it the day it happens (src/sim/ship/crew.ts, src/hist/crewing.ts, src/crewLoop.ts,
 > src/ui/CrewPanel.tsx).
 >
+> **Done — reach from where things are now, and the ship's stations:** each leg of the reach estimate
+> waits for its real window (the phase of the two orbits on the day it would leave, from the ship's
+> position in flight), recomputed every game day instead of only on docking or every ten days of
+> flight. The ship's stations (helm, flight plan, sunjammers, crew, decks, refit, follow) sit in a bar
+> on the left edge, one open at a time, each with a key (N, P, S, C, D, Y, G); the crew's badge shows
+> hands asking for help with their goals (src/ui/StationBar.tsx, src/sim/nav/reach.ts windowWait).
+> Port people generated on demand are proposed in docs/port-people-design.md.
+>
+> **Done — crew backgrounds:** every hand has a past drawn from the recorded history near their home
+> and in their lifetime: ships they served on, battles their realm fought, raids, risings, plagues,
+> bauble openings. From it come knacks (some act now: naming a known ship on sight, sharper augury,
+> cheaper stores in their faith's ports), sympathies and antipathies that move morale in port and under
+> a flag, a personal goal the hand asks of the captain (left unmet too long, they leave), and rumours
+> they tell a captain they trust or sell, some of them false (src/sim/ship/background.ts,
+> docs/crew-backgrounds-design.md).
+>
 > **Done — contacts and intercepts:** other sunjammers are contacts, not the world's truth: seen by the
 > ship's instruments (sails shine in sunlight: bigger sails nearer the Sun are seen farther) and tracked
 > with an error that shrinks the longer they are watched, or reported by name in port. Merchants keep to

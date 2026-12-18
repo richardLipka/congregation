@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { StationBar, StationPanel, toggleNav, toggleStation } from "./StationBar";
 import { NavMap } from "../render/NavMap";
 import type { Game } from "../game";
 import { TopBar } from "./TopBar";
@@ -78,6 +79,16 @@ export function App({ game }: { game: Game }) {
         map?.overview();
       } else if (e.key === "n") {
         toggleNav(game);
+      } else if (e.key === "c") {
+        toggleStation(game, "crew");
+      } else if (e.key === "s") {
+        toggleStation(game, "contacts");
+      } else if (e.key === "d") {
+        toggleStation(game, "decks");
+      } else if (e.key === "y" && game.ship.dockedAt !== null) {
+        toggleStation(game, "refit");
+      } else if (e.key === "p") {
+        game.store.set({ planOpen: !s.planOpen });
       } else if (e.key === "h") {
         game.store.set({ chronicleOpen: !s.chronicleOpen });
       } else if (e.key === "m") {
@@ -100,21 +111,18 @@ export function App({ game }: { game: Game }) {
     <div className="app">
       <div className="map-host" ref={host} data-testid="navmap" />
       <TopBar game={game} ui={ui} onOverview={() => map?.overview()} />
-      <SidePanel
-        game={game}
-        ui={ui}
-        onFocus={(id) => map?.focusOn(id)}
-        onFollowShip={() => map?.focusShip()}
-      />
+      <StationBar game={game} ui={ui} onFollow={() => map?.focusShip()} />
+      <StationPanel game={game} ui={ui} />
+      <SidePanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />
       {ui.selected !== null && <HabitatPanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />}
       {ui.selected === null && ui.selectedShip !== null && (
         <ShipInfoPanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />
       )}
       {ui.replayOpen ? (
         <ReplayPanel game={game} ui={ui} onFocus={(id) => map?.focusOn(id)} />
-      ) : (
+      ) : ui.planOpen ? (
         <FlightPlanPanel game={game} ui={ui} onNav={() => toggleNav(game)} />
-      )}
+      ) : null}
       {ui.chronicleOpen && (
         <ChroniclePanel
           game={game}
@@ -138,7 +146,8 @@ export function App({ game }: { game: Game }) {
       <div className="help">
         Drag: rotate · Right-drag: pan · Wheel: zoom · Click: select · Double-click / F: follow · Shift+click:
         measure distance · Space: pause · , . : warp · T: target · N: nav computer · G: ship · H: chronicle ·
-        R: replay · B: book · M: map colours · O: orbits · Home: overview · Esc: clear
+        R: replay · B: book · M: map colours · O: orbits · Home: overview · Esc: clear · Ship: N helm · P plan
+        · S ships · C crew · D decks · Y refit
       </div>
     </div>
   );
@@ -211,12 +220,6 @@ export function closeReplay(game: Game): void {
   game.store.set({ replayOpen: false, replayView: null });
 }
 
-/** Opening the navigation computer pauses time so the transfer windows stay valid while you choose. */
-function toggleNav(game: Game): void {
-  const open = !game.store.get().navOpen;
-  game.store.set(open ? { navOpen: true, paused: true } : { navOpen: false });
-}
-
 /** Pause the clock when the autopilot reports an arrival, so high warp does not race past it. */
 function useArrivalPause(game: Game): void {
   const seen = useRef(game.ship.eventCount);
@@ -240,8 +243,8 @@ function useArrivalPause(game: Game): void {
 
 /**
  * Keeps game.reach current while something shows it (the reach map, the navigation computer or a
- * habitat panel): recomputed in the nav worker when the ship docks or leaves, its propellant changes,
- * the ports' welcome changes, or every ten days of flight.
+ * habitat panel): recomputed in the nav worker every game day (the windows move with the orbits), and
+ * when the ship docks or leaves, its propellant changes or the ports' welcome changes.
  */
 function useReach(game: Game, nav: NavClient | null): void {
   const last = useRef("");
@@ -253,7 +256,8 @@ function useReach(game: Game, nav: NavClient | null): void {
       if (busy || !(ui.mapMode === "reach" || ui.navOpen || ui.selected !== null)) return;
       const { ship } = game;
       const st = game.live?.state ?? null;
-      const where = ship.dockedAt ?? `flight:${Math.floor(ship.state.t / (10 * DAY))}`;
+      // Windows move with the orbits: a fresh estimate every game day, docked or in flight.
+      const where = `${ship.dockedAt ?? "flight"}:${Math.floor(game.clock.t / DAY)}`;
       const sp = ship.spec;
       const key = `${where}|${sp.dryMass}:${sp.propellantCapacity}:${sp.sail.area}:${sp.ion.thrust}:${sp.ion.isp}|${Math.round(ship.propellant / 1000)}|${st ? `${st.repVersion}:${st.flag}:${Math.floor(st.day / 365)}` : "-"}`;
       if (key === last.current) return;
@@ -274,6 +278,8 @@ function useReach(game: Game, nav: NavClient | null): void {
             origin: ship.dockedAt ?? orbitOfState(ship.state.r, ship.state.v),
             propellant: ship.propellant,
             ports,
+            t: game.clock.t,
+            originLongitude: Math.atan2(ship.state.r[1], ship.state.r[0]),
           },
         })
         .then((r) => {

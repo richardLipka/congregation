@@ -110,6 +110,12 @@ test("live world: realms on the map, a habitat's society and market, the chronic
   await page.getByTestId("crew-tab-crew").click();
   await expect(page.getByTestId("crew-hand")).toHaveCount(8);
   await expect(page.getByTestId("crew-log")).toContainText("signs on");
+  // A hand's past, drawn from the chronicle: their life, ties and goal.
+  await page.getByTestId("crew-hand").first().getByRole("button").first().click();
+  await expect(page.getByTestId("crew-life-text")).toContainText("Born");
+  await expect(page.getByTestId("crew-goal")).toContainText("Wants");
+  await expect(page.getByTestId("crew-loyalty")).toContainText("Trust in the captain");
+  await page.screenshot({ path: "test-results/crew-life.png" });
   await page.waitForFunction(() =>
     (window as unknown as CrewHook).__congregation.company.hands.every((h) => h.person >= 0),
   );

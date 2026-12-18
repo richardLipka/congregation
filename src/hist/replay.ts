@@ -95,6 +95,11 @@ export class HistoryReplay {
     this.seek(0);
   }
 
+  /** The record's logs. */
+  get arrays(): HistoryData["arrays"] {
+    return this.data.arrays;
+  }
+
   /** Last day of the record: the end of the history, or today in a live game (nothing after it exists). */
   get days(): number {
     return this.index.until ?? this.index.historyDays;

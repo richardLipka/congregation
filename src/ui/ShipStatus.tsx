@@ -1,11 +1,4 @@
-import { useState } from "react";
 import type { Game } from "../game";
-import { autoLayout } from "../sim/ship/deck";
-import { STARTER_DESIGN } from "../sim/ship/spec";
-import { DeckPlan } from "./DeckPlan";
-import { RefitPanel } from "./RefitPanel";
-import { CrewPanel } from "./CrewPanel";
-import { ContactsPanel } from "./ContactsPanel";
 import { bodyState } from "../sim/nav/bodies";
 import { PHASE_LABEL } from "../sim/nav/autopilot";
 import { controlAt } from "../sim/ship/plan";
@@ -16,19 +9,9 @@ import { norm } from "../sim/ship/vec";
 import { useTicker } from "./App";
 import { fmtAU, fmtKm, fmtLight } from "./format";
 import { bump } from "./shipActions";
-import type { UiState } from "./store";
 
-export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; onFollow: () => void }) {
+export function ShipStatus({ game }: { game: Game }) {
   useTicker(5);
-  const [refit, setRefit] = useState(false);
-  const [plan, setPlan] = useState(false);
-  const [crew, setCrew] = useState(false);
-  const [contacts, setContacts] = useState(false);
-  const panel = (which: "crew" | "plan" | "contacts") => {
-    setCrew(which === "crew" ? !crew : false);
-    setPlan(which === "plan" ? !plan : false);
-    setContacts(which === "contacts" ? !contacts : false);
-  };
   const company = game.company;
   const { ship, world, clock } = game;
   const s = ship.state;
@@ -148,9 +131,6 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
         </ul>
       )}
       <div className="actions">
-        <button className={ui.followShip ? "active" : ""} onClick={onFollow} title="Follow ship (G)">
-          ⌖ Follow ship
-        </button>
         {ship.dockedAt !== null && (
           <button
             onClick={() => {
@@ -162,70 +142,7 @@ export function ShipStatus({ game, ui, onFollow }: { game: Game; ui: UiState; on
             ⛽ Refuel
           </button>
         )}
-        <button
-          className={crew ? "active" : ""}
-          onClick={() => panel("crew")}
-          data-testid="open-crew"
-          title="The hands, their morale, the stores and the purse; hiring in port; the augur and the news"
-        >
-          ☺ Crew {company.hands.length}
-        </button>
-        <button
-          className={contacts ? "active" : ""}
-          onClick={() => panel("contacts")}
-          data-testid="open-contacts"
-          title="Other sunjammers on the instruments or reported in port; choose one to intercept"
-        >
-          ◎ Ships {game.contacts.map.size}
-        </button>
-        <button
-          className={plan ? "active" : ""}
-          onClick={() => panel("plan")}
-          data-testid="open-ship-plan"
-          title="The ship's decks, rooms and what is on its hull"
-        >
-          ▦ Decks
-        </button>
-        {ship.dockedAt !== null && (
-          <button
-            className={refit ? "active" : ""}
-            onClick={() => setRefit(!refit)}
-            data-testid="open-refit"
-            title="Change the sail, drive, tanks and hull (free until the economy exists)"
-          >
-            ⚙ Refit
-          </button>
-        )}
       </div>
-      {refit && ship.dockedAt !== null && <RefitPanel game={game} onClose={() => setRefit(false)} />}
-      {crew && !refit && (
-        <CrewPanel
-          game={game}
-          onClose={() => setCrew(false)}
-          onFocus={(h) => game.store.set({ selected: h })}
-        />
-      )}
-      {contacts && !refit && (
-        <ContactsPanel
-          game={game}
-          onClose={() => setContacts(false)}
-          onNav={() => {
-            setContacts(false);
-            game.store.set({ navOpen: true, paused: true });
-          }}
-        />
-      )}
-      {plan && !refit && (
-        <DeckPlan
-          title={ship.spec.name}
-          fittings={(ship.spec.design ?? STARTER_DESIGN).fittings ?? {}}
-          layout={
-            (ship.spec.design ?? STARTER_DESIGN).deck ??
-            autoLayout((ship.spec.design ?? STARTER_DESIGN).fittings ?? {})
-          }
-          onClose={() => setPlan(false)}
-        />
-      )}
     </section>
   );
 }

@@ -354,6 +354,10 @@ ship counts today) gain templates of these, so the ships the player meets are bu
    and skills, needs, comfort and morale; loops running while flying (at warp, by daily sums); stores
    bought in port. The augur's predicted opening windows (from the engine's bauble beliefs) and the bone
    reader's instant news.
+3a. **Crew backgrounds** (done: crew-backgrounds-design.md, src/sim/ship/background.ts): each hand's
+   past drawn from the chronicle near their home and in their lifetime (ships served on, battles,
+   raids, risings, plagues, bauble openings), with knacks, sympathies and antipathies, a goal asked of
+   the captain (a quest, left at a port if neglected), and rumours told to a trusted captain or sold.
 3b. **Contacts and intercepts** (done: src/contacts.ts, src/sim/nav/bodies.ts voyage bodies, the
    autopilot's flyby, ShipController.engageIntercept / formation, src/ui/ContactsPanel.tsx): other
    sunjammers as the captain knows them. Sails shine in sunlight, so the ship's instruments see a sail

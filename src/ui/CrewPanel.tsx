@@ -2,8 +2,18 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Game } from "../game";
 import { dayOfT, formatHistoryDate } from "../hist/calendar";
-import { boneReach, heardNews, shipNeeds, storesPrice } from "../crewLoop";
-import { CREW_TRAITS, candidates, crewing, roleName, type Hand, type HabitatKind } from "../sim/ship/crew";
+import { actOnRumour, backgroundOf, boneReach, heardNews, shipNeeds, storesPrice } from "../crewLoop";
+import { KNACKS } from "../sim/ship/background";
+import {
+  CREW_TRAITS,
+  candidates,
+  crewing,
+  hasKnack,
+  roleName,
+  termsOf,
+  type Hand,
+  type HabitatKind,
+} from "../sim/ship/crew";
 import { ROLES, ROLE_LABEL, comfortOf, lifeSupport } from "../sim/ship/parts";
 import { useTicker } from "./App";
 import { fmtAU } from "./format";
@@ -38,6 +48,7 @@ export function CrewPanel({
   useTicker(4);
   const [tab, setTab] = useState<"crew" | "hire" | "augur" | "news">("crew");
   const [msg, setMsg] = useState<string | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   const { company: c, ship } = game;
   const need = shipNeeds(ship.built);
   const t = need.totals;
@@ -134,11 +145,27 @@ export function CrewPanel({
               </tr>
             </thead>
             <tbody>
-              {c.hands.map((h) => (
+              {c.hands.map((h) => [
                 <tr key={h.id} data-testid="crew-hand">
                   <td title={h.traits.join(", ")}>
-                    {h.name}
+                    <button
+                      className="link"
+                      onClick={() => setOpen(open === h.id ? null : h.id)}
+                      data-testid={`crew-life-${h.id}`}
+                      title="Their life, knacks, ties, goal and what they know"
+                    >
+                      {open === h.id ? "▾" : "▸"} {h.name}
+                    </button>
                     {h.traits.length > 0 && <span className="sub"> · {h.traits.join(", ")}</span>}
+                    {h.quest?.state === "open" && (
+                      <span
+                        className={h.quest.due >= 0 && today > h.quest.due ? "bad" : "warn"}
+                        title={h.bg?.goal?.text}
+                      >
+                        {" "}
+                        ✦
+                      </span>
+                    )}
                   </td>
                   <td>{roleName(h.role)}</td>
                   <td>{h.craft}</td>
@@ -162,10 +189,44 @@ export function CrewPanel({
                       </button>
                     )}
                   </td>
-                </tr>
-              ))}
+                </tr>,
+                open === h.id && (
+                  <tr key={`${h.id}-life`} className="crew-life-row">
+                    <td colSpan={8}>
+                      <LifeCard
+                        game={game}
+                        hand={h}
+                        aboard
+                        today={today}
+                        onMessage={setMsg}
+                        onFocus={onFocus}
+                      />
+                    </td>
+                  </tr>
+                ),
+              ])}
             </tbody>
           </table>
+          {c.told.length > 0 && (
+            <div className="crew-told" data-testid="crew-told">
+              <h4>What the crew told you</h4>
+              <ul className="crew-log">
+                {c.told
+                  .slice()
+                  .reverse()
+                  .map((t, k) => (
+                    <li key={k}>
+                      <span className="sub">
+                        {t.hand} · {t.rumour.how === "saw" ? "saw it" : "heard it"} in{" "}
+                        {formatHistoryDate(t.rumour.day)}
+                        {t.paid > 0 ? ` · ${q(t.paid)}` : ""}
+                      </span>{" "}
+                      {t.rumour.text}
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
           <p className="sub">
             Needed:{" "}
             {ROLES.filter((r) => w.need[r] > 0)
@@ -203,7 +264,13 @@ export function CrewPanel({
               will open.
             </p>
           ) : (
-            <AugurTab game={game} craft={augur.craft} name={augur.name} today={today} onFocus={onFocus} />
+            <AugurTab
+              game={game}
+              craft={Math.min(20, augur.craft + 2 * c.hands.filter((h) => hasKnack(h, "baubleSense")).length)}
+              name={augur.name}
+              today={today}
+              onFocus={onFocus}
+            />
           )}
         </div>
       )}
@@ -233,6 +300,131 @@ export function CrewPanel({
   return createPortal(body, document.querySelector(".app") ?? document.body);
 }
 
+/**
+ * A hand's past (crew-backgrounds-design.md): their life, knacks, sympathies and antipathies, their goal
+ * and what they know. A candidate shows their life and knacks; the rest they tell once aboard.
+ */
+function LifeCard({
+  game,
+  hand: h,
+  aboard,
+  today,
+  onMessage,
+  onFocus,
+}: {
+  game: Game;
+  hand: Hand;
+  aboard: boolean;
+  today: number;
+  onMessage: (m: string | null) => void;
+  onFocus?: (h: number) => void;
+}) {
+  const bg = backgroundOf(game, h, aboard ? h.hired : today);
+  if (!bg) return <p className="sub">Their story waits for the chronicle to be read…</p>;
+  const c = game.company;
+  const g = bg.goal;
+  const qst = h.quest;
+  const ask = (k: number) => {
+    const res = c.ask(h.id, k);
+    if (typeof res === "string") onMessage(res);
+    else onMessage(actOnRumour(game, res.rumour));
+  };
+  return (
+    <div className="crew-life" data-testid="crew-life">
+      <p data-testid="crew-life-text">{bg.life}</p>
+      {bg.knacks.length > 0 && (
+        <p className="crew-knacks" data-testid="crew-knacks">
+          {bg.knacks.map((k) => (
+            <span key={k.id} className="knack-line">
+              <span className="knack">{KNACKS[k.id].label}</span>
+              <span className="sub">{k.text}</span>
+            </span>
+          ))}
+        </p>
+      )}
+      {aboard && (
+        <>
+          {bg.ties.length > 0 && (
+            <p className="crew-ties" data-testid="crew-ties">
+              {bg.ties.map((t) => (
+                <span key={`${t.kind}-${t.id}`} className={t.w > 0 ? "good" : "bad"} title={t.why}>
+                  {t.w > 0 ? "♥" : "✕"} {t.name}{" "}
+                </span>
+              ))}
+            </p>
+          )}
+          <p data-testid="crew-goal">
+            <b>Wants</b>{" "}
+            {!g
+              ? "nothing in particular."
+              : !qst
+                ? `${g.text}. (They will ask once settled aboard.)`
+                : qst.state === "done"
+                  ? `${g.text}: done; they owe the captain.`
+                  : `${g.text}${qst.due >= 0 ? `: ${qst.due >= today ? `patient for ${qst.due - today} more days` : "they have given up on the captain and will leave at the next port"}` : !g.captain ? " (the world, or a fight, will decide it)" : ""}${qst.sum ? ` (${Math.round(h.earned ?? 0)} of ${qst.sum} q saved)` : ""}.`}
+            {g?.kind === "pilgrimage" || g?.kind === "cause" ? (
+              <>
+                {" "}
+                <button className="link" onClick={() => onFocus?.(g.target)}>
+                  ⌖ {game.world.habitats[g.target]!.name}
+                </button>
+              </>
+            ) : null}
+            {g?.kind === "rise" && qst?.state === "open" && (
+              <>
+                {" "}
+                <button
+                  className="link"
+                  onClick={() => onMessage(c.promote(h.id))}
+                  data-testid={`crew-promote-${h.id}`}
+                  disabled={h.craft < 12}
+                >
+                  make navigator
+                </button>
+              </>
+            )}
+          </p>
+          <p className="sub" data-testid="crew-loyalty">
+            Trust in the captain {Math.round((h.loyalty ?? 0) * 100)} % ·{" "}
+            {bg.rumours.length === 0
+              ? "knows nothing worth telling"
+              : `knows ${bg.rumours.length === 1 ? "something" : `${bg.rumours.length} things`} few others do`}
+          </p>
+          {bg.rumours.length > 0 && (
+            <p data-testid="crew-rumours">
+              {bg.rumours.map((r, k) => {
+                if (h.told?.includes(k)) return null;
+                const t = termsOf(h, k);
+                return (
+                  <button
+                    key={k}
+                    className="link"
+                    onClick={() => ask(k)}
+                    data-testid={`crew-ask-${h.id}-${k}`}
+                    title={
+                      t.free
+                        ? "They trust you enough to tell it"
+                        : t.price === null
+                          ? "Not for sale"
+                          : "Their price"
+                    }
+                  >
+                    {t.free
+                      ? "ask what they know"
+                      : t.price === null
+                        ? "ask (they will not sell)"
+                        : `buy what they know (${t.price} q)`}
+                  </button>
+                );
+              })}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function HireTab({
   game,
   docked,
@@ -247,6 +439,7 @@ function HireTab({
   storesWanted: number;
 }) {
   const { company: c, world } = game;
+  const [open, setOpen] = useState<string | null>(null);
   // Ask for the port's market (for the price of stores).
   useEffect(() => {
     if (docked !== null && game.live?.detail?.habitat !== docked) game.live?.askHabitat(docked);
@@ -259,6 +452,9 @@ function HireTab({
   const berths = shipNeeds(game.ship.built).totals.berths;
   const price = storesPrice(game, docked);
   const hire = (h: Hand) => {
+    // Their past comes aboard with them.
+    const bg = backgroundOf(game, h, today);
+    if (bg) h.bg = bg;
     const err = c.hire(h, berths);
     onMessage(err ? `Cannot sign on ${h.name}: ${err}` : null);
   };
@@ -279,10 +475,16 @@ function HireTab({
           </tr>
         </thead>
         <tbody>
-          {offers.map((h, k) => (
+          {offers.map((h, k) => [
             <tr key={h.key} data-testid="crew-offer">
               <td>
-                {h.name}
+                <button
+                  className="link"
+                  onClick={() => setOpen(open === h.key ? null : h.key!)}
+                  data-testid={`offer-life-${k}`}
+                >
+                  {open === h.key ? "▾" : "▸"} {h.name}
+                </button>
                 {h.traits.length > 0 && <span className="sub"> · {h.traits.join(", ")}</span>}
               </td>
               <td>{roleName(h.role)}</td>
@@ -294,8 +496,15 @@ function HireTab({
                   sign on
                 </button>
               </td>
-            </tr>
-          ))}
+            </tr>,
+            open === h.key && (
+              <tr key={`${h.key}-life`} className="crew-life-row">
+                <td colSpan={6}>
+                  <LifeCard game={game} hand={h} aboard={false} today={today} onMessage={onMessage} />
+                </td>
+              </tr>
+            ),
+          ])}
           {offers.length === 0 && (
             <tr>
               <td colSpan={6} className="sub">

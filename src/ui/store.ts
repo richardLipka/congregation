@@ -5,6 +5,9 @@ import type { MapMode } from "../render/societyColors";
 export const WARP_LEVELS = [1, 60, 3600, 86_400, 604_800, 2_592_000, 31_557_600] as const;
 export const WARP_LABELS = ["1×", "1 min/s", "1 h/s", "1 d/s", "1 wk/s", "30 d/s", "1 yr/s"] as const;
 
+/** Ship stations opened from the station bar. */
+export type Station = "crew" | "contacts" | "decks" | "refit";
+
 export interface UiState {
   warpIndex: number;
   paused: boolean;
@@ -25,6 +28,10 @@ export interface UiState {
   showOrbits: boolean;
   /** Navigation computer panel open. */
   navOpen: boolean;
+  /** The ship station open beside the map (one at a time; the navigation computer is the helm). */
+  station: Station | null;
+  /** Flight plan panel shown. */
+  planOpen: boolean;
   /** What habitat markers are coloured by. */
   mapMode: MapMode;
   /** Chronicle (polities, wars, history) panel open. */
@@ -82,6 +89,8 @@ export function createUiStore(): Store<UiState> {
     visibleTypes: Object.fromEntries(HABITAT_TYPES.map((t) => [t, true])) as Record<HabitatType, boolean>,
     showOrbits: true,
     navOpen: false,
+    station: null,
+    planOpen: true,
     mapMode: "type",
     chronicleOpen: false,
     bookOpen: false,

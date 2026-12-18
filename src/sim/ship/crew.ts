@@ -7,6 +7,7 @@
  */
 import { Rng } from "../rng";
 import { FAMILY, GIVEN } from "../../hist/names";
+import type { Background, Rumour, TieKind } from "./background";
 import { MAX_CREW, ROLES, comfortOf, crewNeeded, lifeSupport, type FittingTotals, type Role } from "./parts";
 
 export type HabitatKind = "cylinder" | "rock" | "swallower" | "bauble";
@@ -47,6 +48,67 @@ export interface Hand {
   health: number;
   /** Candidates: where they were offered (so a hand is not offered twice). */
   key?: string;
+  /** Their past (crew-backgrounds-design.md), drawn once the world's history is at hand. */
+  bg?: Background;
+  /** Trust in the captain, 0–1: grows with time aboard and wages paid, and with a goal helped. */
+  loyalty?: number;
+  /** Quoins paid to them in all. */
+  earned?: number;
+  /** Their goal, once asked of the captain. */
+  quest?: Quest;
+  /** Rumours (indices into bg.rumours) they have told the captain. */
+  told?: number[];
+}
+
+/** A hand's goal, asked of the captain. */
+export interface Quest {
+  asked: number;
+  /** Day they give up on the captain (−1: no deadline; the world, or combat, decides it). */
+  due: number;
+  state: "open" | "done";
+  /** Sum to save (fortune). */
+  sum?: number;
+}
+
+/** A rumour the captain has been told. */
+export interface Told {
+  day: number;
+  hand: string;
+  rumour: Rumour;
+  paid: number;
+}
+
+/** Loyalty a hand needs to tell what they know for nothing. */
+export const TELL_LOYALTY = 0.6;
+
+/** A hand's sympathy (> 0) or antipathy (< 0) for something of the world, −100…100. */
+export function tieOf(h: Hand, kind: TieKind, id: number): number {
+  if (id < 0) return 0;
+  return h.bg?.ties.find((t) => t.kind === kind && t.id === id)?.w ?? 0;
+}
+
+/** Whether a hand has a knack (about a given thing, or any). */
+export function hasKnack(h: Hand, id: string, ref?: number): boolean {
+  return !!h.bg?.knacks.some((k) => k.id === id && (ref === undefined || k.ref === ref));
+}
+
+/** What a hand asks for a rumour: nothing (they trust the captain), a price, or no sale. */
+export function termsOf(h: Hand, k: number): { free: boolean; price: number | null } {
+  const r = h.bg?.rumours[k];
+  if (!r) return { free: false, price: null };
+  const greedy = h.traits.includes("greedy");
+  const need = h.traits.includes("honourable") ? TELL_LOYALTY - 0.1 : TELL_LOYALTY;
+  const free = !greedy && ((h.loyalty ?? 0) >= need || h.quest?.state === "done");
+  const price = h.traits.includes("content") ? null : r.price;
+  return { free, price };
+}
+
+/** Days a hand waits, once they have asked, before they give up on the captain. */
+function patience(h: Hand): number {
+  const k = h.bg?.goal?.kind;
+  // Meeting one ship, or winning a realm's trust, takes longer than a voyage to a port.
+  const hard = k === "shipmate" ? 1.5 : k === "clearName" ? 2 : 1;
+  return 360 * hard * (h.traits.includes("patient") ? 1.5 : 1) * (h.traits.includes("wrathful") ? 0.7 : 1);
 }
 
 /** Wages by role (quoins a month for a hand of craft 10). */
@@ -131,6 +193,8 @@ function makeHand(r: Rng, role: Role, habitat: number, day: number, key: string)
     morale: 0.7,
     health: traits.includes("sickly") ? 0.85 : 1,
     key,
+    loyalty: 0.25,
+    earned: 0,
   };
 }
 
@@ -208,6 +272,19 @@ export interface CrewContext {
   totals: FittingTotals;
   /** Habitat the ship lies at (null: at sea). */
   docked: number | null;
+  /** Realm and faith of the port (−1: none), and the realm whose flag the ship flies (−1: none). */
+  port?: { polity: number; faith: number };
+  flag?: number;
+}
+
+/** What the world says of the hands' goals the captain cannot do alone (checked with the clock). */
+export interface GoalWorld {
+  /** Whether an outlaw band is broken. */
+  bandBroken(band: number): boolean;
+  /** Owner of a habitat today. */
+  ownerOf(habitat: number): number;
+  /** The captain's standing with a realm is Trusted or better. */
+  trusted(polity: number): boolean;
 }
 
 /** Days a hand's morale takes to move most of the way to where the ship's life puts it. */
@@ -233,6 +310,8 @@ export class ShipsCompany {
   log: CrewEvent[] = [];
   /** Bumped on every change the UI shows. */
   version = 0;
+  /** Rumours the hands have told the captain. */
+  told: Told[] = [];
   /** Hands lost since the caller last took them (deaths and desertions), for the chronicle. */
   lost: { hand: Hand; cause: string; habitat: number }[] = [];
   private nextId = 1;
@@ -277,7 +356,7 @@ export class ShipsCompany {
     const advance = Math.round(c.wage / 2);
     if (this.purse < advance) return `cannot pay the advance of ${advance} q`;
     this.purse -= advance;
-    const h: Hand = { ...c, id: this.nextId++, hired: this.day };
+    const h: Hand = { loyalty: 0.25, earned: 0, ...c, id: this.nextId++, hired: this.day };
     delete h.key;
     if (c.key) this.offered.add(c.key);
     this.hands.push(h);
@@ -288,7 +367,8 @@ export class ShipsCompany {
   /** A first crew comes aboard with the ship (no advance). */
   takeOn(hands: Hand[]): void {
     for (const c of hands) {
-      const h: Hand = { ...c, id: this.nextId++, hired: this.day };
+      // A first crew knows the captain a little already.
+      const h: Hand = { earned: 0, ...c, loyalty: 0.4, id: this.nextId++, hired: this.day };
       delete h.key;
       this.hands.push(h);
     }
@@ -326,15 +406,38 @@ export class ShipsCompany {
     this.lastPort = this.day;
     this.lastHabitat = habitat;
     const r = new Rng(mix(seed, habitat, this.day, 31));
+    // Goals met in this port.
+    for (const h of this.hands) {
+      const g = h.bg?.goal;
+      if (
+        h.quest?.state === "open" &&
+        g &&
+        (g.kind === "pilgrimage" || g.kind === "cause") &&
+        g.target === habitat
+      )
+        this.fulfil(h);
+    }
     const gone: Hand[] = [];
+    // A hand whose goal the captain neglected too long leaves here.
+    for (const h of this.hands)
+      if (h.quest?.state === "open" && h.quest.due >= 0 && this.day > h.quest.due) {
+        this.hands = this.hands.filter((x) => x !== h);
+        this.note(
+          `${h.name} (${roleName(h.role)}) leaves the ship: the captain never helped them ${h.bg!.goal!.text}`,
+          "bad",
+        );
+        this.lost.push({ hand: h, cause: "deserted", habitat });
+        gone.push(h);
+      }
     for (const h of this.hands) {
       if (h.morale >= 0.3) continue;
       const p = ((0.3 - h.morale) / 0.3) * (h.traits.includes("honourable") ? 0.4 : 0.8);
       if (r.next() < p) gone.push(h);
     }
-    if (gone.length) {
-      this.hands = this.hands.filter((h) => !gone.includes(h));
-      for (const h of gone) {
+    const low = gone.filter((h) => this.hands.includes(h));
+    if (low.length) {
+      this.hands = this.hands.filter((h) => !low.includes(h));
+      for (const h of low) {
         this.note(`${h.name} (${roleName(h.role)}) deserts the ship`, "bad");
         this.lost.push({ hand: h, cause: "deserted", habitat });
       }
@@ -362,7 +465,9 @@ export class ShipsCompany {
     const atSea = ctx.docked === null;
     let short = false;
     if (atSea) {
-      this.stores = Math.max(0, this.stores - life.daily);
+      // Hands who knew hunger make the stores go further.
+      const lean = this.hands.filter((h) => hasKnack(h, "hardTimes")).length;
+      this.stores = Math.max(0, this.stores - life.daily * (1 - (0.25 * lean) / Math.max(1, crew)));
       short = this.stores <= 0 && life.daily > 0;
     } else {
       this.lastPort = this.day;
@@ -391,6 +496,8 @@ export class ShipsCompany {
       const paid = Math.min(due, Math.max(0, Math.floor(this.purse)));
       this.purse -= paid;
       this.arrears = due - paid;
+      const share = due > 0 ? paid / due : 1;
+      for (const h of this.hands) h.earned = (h.earned ?? 0) + h.wage * share;
       if (this.arrears > 0) this.note(`Payday: ${this.arrears} q of wages unpaid`, "warn");
       this.version++;
     }
@@ -410,6 +517,24 @@ export class ShipsCompany {
       else m += 0.1;
       if (h.traits.includes("content")) m += 0.05;
       if (h.traits.includes("wrathful")) m -= 0.04;
+      if (short && hasKnack(h, "hardTimes")) m += 0.2;
+      // Sympathies and antipathies: the port's realm and faith, and the flag the ship flies.
+      if (ctx.port)
+        m += (0.1 * tieOf(h, "realm", ctx.port.polity) + 0.06 * tieOf(h, "faith", ctx.port.faith)) / 100;
+      if (ctx.flag !== undefined) m += (0.06 * tieOf(h, "realm", ctx.flag)) / 100;
+      // A goal neglected past their patience sours them.
+      if (h.quest?.state === "open" && h.quest.due >= 0 && this.day > h.quest.due) m -= 0.12;
+      else if (h.quest?.state === "done") m += 0.05;
+      // Trust in the captain: time aboard with wages paid builds it; wages owed wear it.
+      const loy = h.loyalty ?? 0.25;
+      h.loyalty = clamp01(this.arrears > 0 ? loy - 1 / 150 : h.morale > 0.45 ? loy + 1 / 400 : loy);
+      this.mayAsk(h);
+      if (
+        h.quest?.state === "open" &&
+        h.bg?.goal?.kind === "fortune" &&
+        (h.earned ?? 0) >= (h.quest.sum ?? Infinity)
+      )
+        this.fulfil(h);
       const days = h.traits.includes("patient") ? 2 * MORALE_DAYS : MORALE_DAYS;
       h.morale += (clamp01(m) - h.morale) * (1 - Math.exp(-1 / days));
       sum += h.morale;
@@ -419,6 +544,82 @@ export class ShipsCompany {
       this.warned = this.day;
       this.note("The crew mutters of mutiny", "bad");
     }
+  }
+
+  /** A hand who has settled aboard asks the captain to help them to their goal. */
+  private mayAsk(h: Hand): void {
+    const g = h.bg?.goal;
+    // Each in their own time: six weeks to five months aboard.
+    const settle = 45 + ((((h.id * 53 + h.born) % 110) + 110) % 110);
+    if (!g || h.quest || this.day - h.hired < settle || h.morale < 0.45) return;
+    const due = g.captain && g.kind !== "fortune" ? this.day + Math.round(patience(h)) : -1;
+    h.quest = { asked: this.day, due, state: "open" };
+    if (g.kind === "fortune") h.quest.sum = Math.round((h.earned ?? 0) + h.wage * 24);
+    this.note(`${h.name} ${g.ask}`, "info");
+  }
+
+  /** A hand's goal is met. */
+  fulfil(h: Hand): void {
+    if (!h.quest || h.quest.state === "done") return;
+    h.quest.state = "done";
+    h.morale = Math.min(1, h.morale + 0.2);
+    h.loyalty = Math.min(1, (h.loyalty ?? 0) + 0.3);
+    this.note(`${h.name} is grateful: ${h.bg?.goal?.text.replace(/^to /, "") ?? "their wish"} — done`);
+  }
+
+  /** The ship came alongside a merchant: shipmates aboard her are met. */
+  met(ship: number): void {
+    for (const h of this.hands) {
+      const g = h.bg?.goal;
+      if (h.quest?.state === "open" && g?.kind === "shipmate" && g.target === ship) this.fulfil(h);
+    }
+  }
+
+  /** Goals the world decides: a band broken, a home returned, a name cleared. */
+  checkGoals(w: GoalWorld): void {
+    for (const h of this.hands) {
+      const g = h.bg?.goal;
+      if (h.quest?.state !== "open" || !g) continue;
+      if (
+        (g.kind === "revenge" && w.bandBroken(g.target)) ||
+        (g.kind === "freeHome" && w.ownerOf(g.target) === g.aux) ||
+        (g.kind === "clearName" && w.trusted(g.target))
+      )
+        this.fulfil(h);
+    }
+  }
+
+  /** Makes a hand what they wished to be (a sail hand a navigator, once their craft is 12). */
+  promote(id: number): string | null {
+    const h = this.hands.find((x) => x.id === id);
+    if (!h || h.bg?.goal?.kind !== "rise") return "no wish to rise";
+    if (h.craft < 12) return `craft ${h.craft} of 12`;
+    h.role = "navigator";
+    h.wage = Math.round(WAGE.navigator * (0.6 + (0.9 * h.craft) / 20));
+    this.note(`${h.name} is made navigator`);
+    if (!h.quest) h.quest = { asked: this.day, due: -1, state: "open" };
+    this.fulfil(h);
+    return null;
+  }
+
+  /** A hand tells the captain a rumour: for nothing if they trust the captain, else for their price. */
+  ask(id: number, k: number): { rumour: Rumour; paid: number } | string {
+    const h = this.hands.find((x) => x.id === id);
+    const r = h?.bg?.rumours[k];
+    if (!h || !r) return "nothing to tell";
+    if (h.told?.includes(k)) return "already told";
+    const t = termsOf(h, k);
+    let paid = 0;
+    if (!t.free) {
+      if (t.price === null) return `${h.name} will not sell it; they may tell a captain they trust`;
+      if (this.purse < t.price) return `${h.name} wants ${t.price} q for it`;
+      paid = t.price;
+      this.purse -= paid;
+    }
+    h.told = [...(h.told ?? []), k];
+    this.told.push({ day: this.day, hand: h.name, rumour: r, paid });
+    this.note(`${h.name} tells what they know${paid ? ` for ${paid} q` : ""}`);
+    return { rumour: r, paid };
   }
 
   /** Mean morale of the hands (1 with none). */

@@ -3,7 +3,8 @@ import type { HistoryEvent } from "./hist/record";
 import { AU, SUN_GM } from "./sim/constants";
 import { GOODS } from "./hist/goods";
 import type { Game } from "./game";
-import { crewing, roleName, type Hand } from "./sim/ship/crew";
+import { crewing, hasKnack, roleName, type Hand } from "./sim/ship/crew";
+import { drawBackground, type Background, type PastWorld, type Rumour } from "./sim/ship/background";
 import { fittingTotals, type FittingTotals } from "./sim/ship/parts";
 import { ionPower, type ShipSpec } from "./sim/ship/spec";
 
@@ -42,7 +43,63 @@ export function storesPrice(game: Game, habitat: number): number {
     }
   });
   if (!nf || !nv) return 18;
-  return 0.6 * (food / nf) + 0.4 * (vol / nv);
+  const price = 0.6 * (food / nf) + 0.4 * (vol / nv);
+  // A hand who speaks for the port's faith gets the faithful's price.
+  const faith = portFaith(game, habitat);
+  return faith >= 0 && game.company.hands.some((h) => hasKnack(h, "faith", faith)) ? 0.9 * price : price;
+}
+
+/** Faith of a habitat today (−1: none known). */
+export function portFaith(game: Game, habitat: number): number {
+  const v = game.live?.view;
+  return v ? (v.faiths()[habitat] ?? -1) : -1;
+}
+
+/** The world as a hand's past is drawn from it (null until the history is at hand). */
+function pastWorld(game: Game): PastWorld | null {
+  const s = game.live?.state;
+  if (!s || !game.live?.view) return null;
+  return {
+    habitats: game.world.habitats,
+    ships: s.ships,
+    navy: (p) => game.live?.polity(p)?.navy ?? null,
+  };
+}
+
+const pasts = new Map<string, Background>();
+
+/**
+ * A hand's past (crew-backgrounds-design.md), drawn from the world's history up to the day they were met;
+ * null until the history is at hand. Candidates are drawn once per offer, hands once and kept.
+ */
+export function backgroundOf(game: Game, h: Hand, day: number): Background | null {
+  if (h.bg) return h.bg;
+  const v = game.live?.view;
+  const w = pastWorld(game);
+  if (!v || !w) return null;
+  const key = h.key ?? `hand:${h.id}:${h.born}`;
+  let bg = pasts.get(key);
+  if (!bg) {
+    bg = drawBackground(
+      v,
+      w,
+      { key, role: h.role, traits: h.traits, born: h.born, home: h.home, day },
+      game.world.config.seed,
+    );
+    pasts.set(key, bg);
+    if (pasts.size > 400) pasts.delete(pasts.keys().next().value!);
+  }
+  return bg;
+}
+
+/** What a rumour told to the captain does: a ship's run makes her a contact wherever she sails it. */
+export function actOnRumour(game: Game, r: Rumour): string | null {
+  if (r.kind !== "run") return null;
+  const s = game.live?.state?.ships.find((x) => x.id === r.ref);
+  game.contacts.hear(r.ref);
+  if (s && s.at < 0 && !(r.places.includes(s.from) || r.places.includes(s.to)))
+    return `the ${s.name} is not on her old run just now`;
+  return null;
 }
 
 /** One beat of the company (call often; it lives whole days). */
@@ -51,7 +108,42 @@ export function crewTick(game: Game): void {
   const ship = game.ship;
   const need = shipNeeds(ship.built);
   const day = Math.floor(dayOfT(game.clock.t));
-  if (day > c.day) c.advance(day, { totals: need.totals, docked: ship.dockedAt });
+  const st = game.live?.state;
+  const docked = ship.dockedAt;
+  if (day > c.day)
+    c.advance(day, {
+      totals: need.totals,
+      docked,
+      port:
+        docked !== null && st
+          ? { polity: st.owner[docked] ?? -1, faith: portFaith(game, docked) }
+          : undefined,
+      flag: st ? st.flag : undefined,
+    });
+  // The hands' pasts, once the history is at hand.
+  for (const h of c.hands)
+    if (!h.bg) {
+      const bg = backgroundOf(game, h, h.hired);
+      if (bg) {
+        h.bg = bg;
+        c.version++;
+      }
+    }
+  // Goals the world decides.
+  if (st && game.live?.view) {
+    const bands = game.live.view.index.bands;
+    c.checkGoals({
+      bandBroken: (b) => {
+        const e = bands[b]?.ended ?? -1;
+        return e >= 0 && e <= day;
+      },
+      ownerOf: (h) => st.owner[h] ?? -1,
+      trusted: (p) => {
+        const sc = (st.trust[p] ?? 0) - (st.suspicion[p] ?? 0);
+        return sc > 0.15;
+      },
+    });
+  }
   // A refit may have shrunk the store rooms.
   if (c.stores > need.totals.stores) c.stores = need.totals.stores;
   const w = crewing(c.hands, need.totals, need.sailArea, need.plant);

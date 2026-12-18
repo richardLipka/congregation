@@ -9,17 +9,7 @@ import { ShipStatus } from "./ShipStatus";
 import { MapModeSection } from "./SocietyViews";
 import { useTicker } from "./App";
 
-export function SidePanel({
-  game,
-  ui,
-  onFocus,
-  onFollowShip,
-}: {
-  game: Game;
-  ui: UiState;
-  onFocus: (id: number) => void;
-  onFollowShip: () => void;
-}) {
+export function SidePanel({ game, ui, onFocus }: { game: Game; ui: UiState; onFocus: (id: number) => void }) {
   const { world, store } = game;
   const [query, setQuery] = useState("");
 
@@ -45,7 +35,7 @@ export function SidePanel({
 
   return (
     <div className="sidepanel panel">
-      <ShipStatus game={game} ui={ui} onFollow={onFollowShip} />
+      <ShipStatus game={game} />
       <details className="system">
         <summary>System</summary>
         <dl>

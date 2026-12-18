@@ -75,7 +75,16 @@ export function sensorRange(game: Game): number {
   const observatories = f.observatory ?? 0;
   const navigator = game.company.hands.filter((h) => h.role === "navigator");
   const skill = navigator.length ? Math.max(...navigator.map((h) => h.craft)) : 0;
-  return AU * (0.5 + 0.5 * observatories) * (navigator.length ? 0.8 + skill / 50 : 0.6);
+  // A lane-wise hand knows the sky of their home lanes.
+  const r = Math.hypot(game.ship.state.r[0], game.ship.state.r[1], game.ship.state.r[2]);
+  const lanes = game.company.hands.some((h) =>
+    h.bg?.knacks.some((k) => {
+      if (k.id !== "laneWise") return false;
+      const a = game.world.habitats[k.ref]?.elements.a ?? 0;
+      return Math.abs(r - a) <= 0.15 * a;
+    }),
+  );
+  return AU * (0.5 + 0.5 * observatories) * (navigator.length ? 0.8 + skill / 50 : 0.6) * (lanes ? 1.15 : 1);
 }
 
 /** Distance (m) at which a ship of this sail at this distance from the Sun is seen. */
@@ -115,6 +124,13 @@ export class Contacts {
     return this.idSet;
   }
 
+  /** Merchants whose run a hand has told of: known wherever they sail it. */
+  readonly heard = new Set<number>();
+  hear(ship: number): void {
+    this.heard.add(ship);
+    this.lastT = -Infinity;
+  }
+
   /** The contact of a merchant, if the captain knows of it. */
   of(id: number): Contact | undefined {
     for (const c of this.map.values()) if (c.id === id) return c;
@@ -142,6 +158,10 @@ export class Contacts {
     const H = game.world.habitats;
     const alive = new Set<string>();
     let changed = false;
+    // Ships the hands served on: they know her lines as soon as she is seen.
+    const lines = new Set<number>();
+    for (const h of game.company.hands)
+      for (const k of h.bg?.knacks ?? []) if (k.id === "lines") lines.add(k.ref);
     for (const m of s.ships) {
       if (m.at >= 0) continue;
       const depart = tOfDay(m.dep);
@@ -160,9 +180,10 @@ export class Contacts {
       const d = Math.hypot(o.r[0] - me[0], o.r[1] - me[1], o.r[2] - me[2]);
       const seen = d <= seenWithin(range, sail, Math.hypot(o.r[0], o.r[1], o.r[2]));
       const reported =
-        port !== null &&
-        ((m.from === port && t - depart < REPORT_LEFT_DAYS * DAY) ||
-          (m.to === port && arrive - t < REPORT_BOUND_DAYS * DAY));
+        this.heard.has(m.id) ||
+        (port !== null &&
+          ((m.from === port && t - depart < REPORT_LEFT_DAYS * DAY) ||
+            (m.to === port && arrive - t < REPORT_BOUND_DAYS * DAY)));
       if (!c && !seen && !reported) continue;
       if (!c) {
         c = this.create(m, body, sail, t, seen ? "sensor" : "report");
@@ -185,6 +206,12 @@ export class Contacts {
       }
       if (reported && !c.named) {
         c.named = true;
+        changed = true;
+      }
+      if (seen && lines.has(m.id) && !c.identified) {
+        c.identified = true;
+        c.named = true;
+        c.sailSeen = c.sail;
         changed = true;
       }
       if (d <= IDENTIFY_RANGE && !c.identified) {

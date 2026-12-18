@@ -103,7 +103,9 @@ export function createGame(
     if (!s || welcomeIn(s, id)) return null;
     return `refused by the ${game.live!.polity(s.owner[id]!)?.name ?? "realm"}`;
   };
-  ship.onIntercept = (c) => {
+  ship.onIntercept = (c, goal) => {
+    // Alongside a merchant: hands with a shipmate aboard her meet them.
+    if (goal === "rendezvous") company.met(c.id);
     const k = game.contacts.identify(c.key);
     if (!k) return;
     const realm = game.live?.polity(k.polity)?.name;

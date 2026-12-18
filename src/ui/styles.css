@@ -108,7 +108,7 @@ button.active {
 }
 .sidepanel {
   top: 70px;
-  left: 10px;
+  left: 76px;
   width: 250px;
   max-height: calc(100% - 34vh - 120px);
   overflow-y: auto;
@@ -1213,7 +1213,7 @@ button.link:hover {
 .deck-plan {
   position: absolute;
   top: 70px;
-  left: 270px;
+  left: 340px;
   right: 310px;
   max-height: calc(100% - 34vh - 90px);
   overflow-y: auto;
@@ -1352,10 +1352,11 @@ button.link:hover {
 }
 
 /* Ship's company (CrewPanel) */
-.crew-panel {
+.crew-panel,
+.station-panel {
   position: absolute;
   top: 70px;
-  left: 270px;
+  left: 340px;
   right: 310px;
   max-width: 820px;
   max-height: calc(100% - 34vh - 90px);
@@ -1397,6 +1398,49 @@ button.link:hover {
 .crew-roster button.link {
   white-space: nowrap;
 }
+.crew-life-row > td {
+  padding: 4px 0 8px 14px;
+}
+.crew-life {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  white-space: normal;
+  max-width: 620px;
+}
+.crew-life p {
+  margin: 3px 0;
+}
+.crew-life .knack {
+  display: inline-block;
+  padding: 0 6px;
+  margin-right: 4px;
+  border-radius: 8px;
+  background: #24324a;
+  color: #cfe3ff;
+}
+.crew-life .knack-line {
+  display: block;
+}
+.crew-life .good {
+  color: #6fbf8e;
+}
+.crew-life .bad,
+.crew-roster .bad {
+  color: #e07a5f;
+}
+.crew-roster .warn {
+  color: #e9c46a;
+}
+.crew-life button.link {
+  white-space: normal;
+  margin-right: 8px;
+}
+.crew-told h4 {
+  margin: 8px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: normal;
+}
 .crew-bar {
   display: inline-block;
   width: 46px;
@@ -1429,4 +1473,55 @@ button.link:hover {
 .crew-log li.bones {
   border-left: 2px solid #b39ddb;
   padding-left: 4px;
+}
+
+/* The ship's stations, on the left edge. */
+.station-bar {
+  top: 70px;
+  left: 10px;
+  width: 58px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  z-index: 8;
+}
+.station-bar .station {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 2px 4px;
+  font-size: 10px;
+  line-height: 1.1;
+}
+.station-bar .station .icon {
+  font-size: 16px;
+}
+.station-bar .station .badge {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  font-size: 9px;
+  color: var(--muted);
+}
+.station-bar .station .badge.warn {
+  color: #e9c46a;
+}
+.station-bar .station .badge.bad {
+  color: #e07a5f;
+}
+.station-bar .station .badge.on {
+  color: #6fbf8e;
+}
+.station-bar .station:disabled {
+  opacity: 0.4;
+}
+/* The refit yard takes the side column, so its deck editor opens beside it. */
+.refit-station {
+  left: 76px;
+  width: 252px;
+  right: auto;
+  z-index: 8;
 }

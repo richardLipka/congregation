@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { AU, SUN_GM } from "../src/sim/constants";
+import { AU, DAY, SUN_GM, YEAR } from "../src/sim/constants";
 import { Ephemeris } from "../src/sim/ephemeris";
 import { generateWorld } from "../src/sim/generator";
 import { computePorkchop, defaultWindow, suggestRoutes } from "../src/sim/nav/porkchop";
-import { computeReach, legBetween, legPropellant, orbitOfState, routeTo } from "../src/sim/nav/reach";
+import {
+  computeReach,
+  hohmann,
+  legBetween,
+  legPropellant,
+  orbitOfState,
+  routeTo,
+  windowWait,
+} from "../src/sim/nav/reach";
 import { ShipController } from "../src/sim/ship/controller";
 import { STARTER_SHIP } from "../src/sim/ship/spec";
 
@@ -153,5 +161,41 @@ describe("voyage with refuelling stops", () => {
     ship.setVoyage([b, a]);
     ship.setTarget(home.id);
     expect(ship.voyage).toEqual([]);
+  });
+});
+
+describe("reach windows from the orbits as they are now", () => {
+  const ports = new Uint8Array(els.length).fill(2);
+
+  it("waits until the target leads by what a Hohmann transfer needs", () => {
+    const a1 = AU;
+    const a2 = 1.5 * AU;
+    const leg = hohmann(a1, a2, 0);
+    const n1 = Math.sqrt(SUN_GM / a1 ** 3);
+    const n2 = Math.sqrt(SUN_GM / a2 ** 3);
+    for (const l2 of [0, 1, 2, 3, 4, 5, 6]) {
+      const w = windowWait(a1, 0, a2, l2, leg);
+      expect(w).toBeGreaterThanOrEqual(0);
+      if (w >= 0.5 * YEAR - 1) continue; // a later window: traded for Δv
+      const lead = l2 + n2 * w - n1 * w;
+      const need = Math.PI - n2 * leg.tof;
+      const off = Math.atan2(Math.sin(lead - need), Math.cos(lead - need));
+      expect(Math.abs(off)).toBeLessThan(1e-6);
+    }
+  });
+
+  it("changes with the day: the same port has a window now and none a month on", () => {
+    const at = (t: number) =>
+      computeReach({ spec: STARTER_SHIP, elements: els, origin: home.id, propellant: 2e5, ports, t });
+    const a = at(0);
+    const b = at(30 * DAY);
+    let differ = 0;
+    for (let j = 0; j < els.length; j++)
+      if (a.stops[j] === 0 && b.stops[j] === 0 && Math.abs(a.time[j]! - b.time[j]!) > 5 * DAY) differ++;
+    expect(differ).toBeGreaterThan(50);
+    // Phase-aware times stay within the mean estimate's bounds (wait ≤ half a year).
+    const mean = computeReach({ spec: STARTER_SHIP, elements: els, origin: home.id, propellant: 2e5, ports });
+    for (let j = 0; j < els.length; j++)
+      if (a.stops[j] === 0) expect(a.time[j]!).toBeLessThanOrEqual(mean.time[j]! + 0.5 * YEAR + 1);
   });
 });

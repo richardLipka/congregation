@@ -101,6 +101,37 @@ export interface ReachRequest {
   propellant: number;
   /** 1 where the ship may dock, 2 where it may also refuel (a dockable, inhabited port). */
   ports: Uint8Array;
+  /**
+   * Game time now (s). Given, each leg waits for its real window: the phase of the two orbits on the day
+   * it would leave. Without it, the mean wait (a quarter of the synodic period).
+   */
+  t?: number;
+  /** Longitude of the ship now (rad), for an origin in flight (taken from its position). */
+  originLongitude?: number;
+}
+
+/** Mean longitude of an orbit at a time (near-circular orbits: Ω + ω + M). */
+export const longitudeAt = (e: OrbitalElements, t: number): number =>
+  e.raan + e.argp + e.m0 + Math.sqrt(SUN_GM / (e.a * e.a * e.a)) * t;
+
+const TWO_PI = 2 * Math.PI;
+
+/**
+ * Days to wait for a Hohmann window from an orbit of size a1 at longitude l1 to one of size a2 at l2:
+ * the target must lead by π − n₂·tof when the ship leaves. Capped as the mean wait is (a later window
+ * is traded for Δv by the navigation computer, as the phasing term assumes).
+ */
+export function windowWait(a1: number, l1: number, a2: number, l2: number, leg: Leg): number {
+  const n1 = Math.sqrt(SUN_GM / (a1 * a1 * a1));
+  const n2 = Math.sqrt(SUN_GM / (a2 * a2 * a2));
+  const dn = n2 - n1;
+  // Orbits too alike to line up in time: the phasing term pays for it, as in the mean estimate.
+  if (Math.abs(dn) < TWO_PI / (4 * YEAR)) return leg.wait;
+  const need = Math.PI - n2 * leg.tof;
+  let x = (need - (l2 - l1)) / dn;
+  const syn = TWO_PI / Math.abs(dn);
+  x = ((x % syn) + syn) % syn;
+  return Math.min(x, 0.5 * YEAR);
 }
 
 export interface Reach {
@@ -136,6 +167,10 @@ export function computeReach(req: ReachRequest): Reach {
   const origin = req.origin;
   const originId = typeof origin === "number" ? origin : -1;
   const A = Float64Array.from(elements, (e) => e.a);
+  // Longitudes now and mean motions (phase of each orbit; s from now).
+  const now = req.t ?? null;
+  const L = Float64Array.from(elements, (e) => longitudeAt(e, now ?? 0));
+  const M = Float64Array.from(elements, (e) => Math.sqrt(SUN_GM / (e.a * e.a * e.a)));
   const N = new Float64Array(3 * n);
   elements.forEach((e, k) => N.set(normalOf(e), 3 * k));
   const order = Int32Array.from({ length: n }, (_, k) => k).sort((x, y) => A[x]! - A[y]!);
@@ -161,6 +196,7 @@ export function computeReach(req: ReachRequest): Reach {
     p: number,
     mass: number,
     layer: number,
+    lon: number,
   ) => {
     const ok = (a2: number) => legPropellant(spec, mass, hohmann(a, a2, 0), a, a2) <= p;
     if (!ok(a)) return;
@@ -182,7 +218,8 @@ export function computeReach(req: ReachRequest): Reach {
       const c = nrm[0] * N[3 * j]! + nrm[1] * N[3 * j + 1]! + nrm[2] * N[3 * j + 2]!;
       const leg = hohmann(a, A[j]!, Math.acos(Math.min(1, Math.max(-1, c))));
       if (legPropellant(spec, mass, leg, a, A[j]!) > p) continue;
-      const t = t0 + leg.wait + leg.tof;
+      const wait = now === null ? leg.wait : windowWait(a, lon, A[j]!, L[j]! + M[j]! * t0, leg);
+      const t = t0 + wait + leg.tof;
       if (t < time[j]! || stops[j]! < 0) {
         time[j] = t;
         stops[j] = layer;
@@ -192,7 +229,8 @@ export function computeReach(req: ReachRequest): Reach {
   };
 
   const oe = typeof origin === "number" ? elements[origin]! : origin;
-  relax(originId, oe.a, normalOf(oe), 0, req.propellant, spec.dryMass + req.propellant, 0);
+  const lon0 = typeof origin === "number" ? L[origin]! : (req.originLongitude ?? oe.raan + oe.argp + oe.m0);
+  relax(originId, oe.a, normalOf(oe), 0, req.propellant, spec.dryMass + req.propellant, 0, lon0);
 
   for (let layer = 0; layer < MAX_STOPS; layer++) {
     // Representatives of the refuelling ports reached in this layer, one per bin.
@@ -213,6 +251,7 @@ export function computeReach(req: ReachRequest): Reach {
         spec.propellantCapacity,
         full,
         layer + 1,
+        L[j]! + M[j]! * (time[j]! + PORT_DAYS * DAY),
       );
   }
   return { stops, parent, time };
