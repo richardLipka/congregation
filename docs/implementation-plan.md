@@ -148,6 +148,13 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 > hears it the day it happens (src/sim/ship/crew.ts, src/hist/crewing.ts, src/crewLoop.ts,
 > src/ui/CrewPanel.tsx).
 >
+> **Done — people in port:** a port's people (harbourmaster, guild factors, brokers, a priest, a
+> faction's organiser, a fence near an outlaw base, field-readers at baubles, an officer at a capital or a
+> besieged port, talkers) are drawn on docking from the port's record and the live world, for tenures
+> that end with time, conquest, plague or raid; nobody is stored but the captain's acquaintances. They
+> tell or sell rumours by trust, take a round, and give errands (letters to ports, word to ships)
+> (docs/port-people-design.md §8; src/sim/port/people.ts, src/portLoop.ts, src/ui/PortPanel.tsx).
+>
 > **Done — reach from where things are now, and the ship's stations:** each leg of the reach estimate
 > waits for its real window (the phase of the two orbits on the day it would leave, from the ship's
 > position in flight), recomputed every game day instead of only on docking or every ten days of

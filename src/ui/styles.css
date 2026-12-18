@@ -1525,3 +1525,10 @@ button.link:hover {
   right: auto;
   z-index: 8;
 }
+.port-errands {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+}
+.port-person td {
+  padding: 1px 8px 1px 0;
+}

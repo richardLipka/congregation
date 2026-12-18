@@ -7,6 +7,7 @@ import { ContactsPanel } from "./ContactsPanel";
 import { CrewPanel } from "./CrewPanel";
 import { DeckPlan } from "./DeckPlan";
 import { RefitPanel } from "./RefitPanel";
+import { PortPanel } from "./PortPanel";
 import type { Station, UiState } from "./store";
 
 /** Opens a ship station (closing the navigation computer and any other station), or closes it. */
@@ -105,6 +106,20 @@ export function StationBar({ game, ui, onFollow }: { game: Game; ui: UiState; on
         overdue ? "bad" : asking ? "warn" : "",
       )}
       {btn(
+        "A",
+        "⚓",
+        "Port",
+        ui.station === "port",
+        () => toggleStation(game, "port"),
+        "open-port",
+        docked
+          ? "The people of the port: officials, brokers, priests, talkers; what they know, and their errands"
+          : "Meet a port's people when docked",
+        game.port.errands.filter((e) => e.state !== "done").length || undefined,
+        game.port.errands.some((e) => e.state === "late") ? "bad" : "",
+        !docked,
+      )}
+      {btn(
         "D",
         "▦",
         "Decks",
@@ -144,6 +159,7 @@ export function StationPanel({ game, ui }: { game: Game; ui: UiState }) {
         <RefitPanel game={game} onClose={close} />
       </div>
     );
+  if (ui.station === "port" && ship.dockedAt !== null) return <PortPanel game={game} onClose={close} />;
   if (ui.station === "decks") {
     const design = ship.spec.design ?? STARTER_DESIGN;
     return (

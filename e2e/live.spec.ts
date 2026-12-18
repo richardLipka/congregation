@@ -20,9 +20,15 @@ test("start screen: a year and a home; the history ends on the current day", asy
 
   await expect(page.getByTestId("clock")).toContainText("Year 452");
   // The live engine catches up from the keyframe of year 450, then lives on.
-  await page.waitForFunction(() => (window as unknown as W).__congregation.live?.status === "ready", null, {
-    timeout: 120_000,
-  });
+  // "ready" comes before the record of the live years, from which the view is made: wait for both.
+  await page.waitForFunction(
+    () => {
+      const g = (window as unknown as W).__congregation;
+      return g.live?.status === "ready" && g.replay !== null;
+    },
+    null,
+    { timeout: 180_000 },
+  );
   const h = await page.evaluate(() => {
     const rp = (window as unknown as W).__congregation.replay!;
     return {

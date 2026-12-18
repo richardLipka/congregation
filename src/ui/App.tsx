@@ -87,6 +87,8 @@ export function App({ game }: { game: Game }) {
         toggleStation(game, "decks");
       } else if (e.key === "y" && game.ship.dockedAt !== null) {
         toggleStation(game, "refit");
+      } else if (e.key === "a" && game.ship.dockedAt !== null) {
+        toggleStation(game, "port");
       } else if (e.key === "p") {
         game.store.set({ planOpen: !s.planOpen });
       } else if (e.key === "h") {
@@ -147,7 +149,7 @@ export function App({ game }: { game: Game }) {
         Drag: rotate · Right-drag: pan · Wheel: zoom · Click: select · Double-click / F: follow · Shift+click:
         measure distance · Space: pause · , . : warp · T: target · N: nav computer · G: ship · H: chronicle ·
         R: replay · B: book · M: map colours · O: orbits · Home: overview · Esc: clear · Ship: N helm · P plan
-        · S ships · C crew · D decks · Y refit
+        · S ships · C crew · D decks · Y refit · A port
       </div>
     </div>
   );

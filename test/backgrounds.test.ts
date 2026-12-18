@@ -15,6 +15,7 @@ import {
   type HabitatKind,
 } from "../src/sim/ship/crew";
 import { fittingTotals } from "../src/sim/ship/parts";
+import { portPeople } from "../src/sim/port/people";
 import { STARTER_SHIP, ionPower } from "../src/sim/ship/spec";
 
 const DIR = "public/history/w13-10000";
@@ -248,5 +249,41 @@ describe("the hands' goals, ties and rumours aboard", () => {
       return s - c.stores;
     };
     expect(eat(true)).toBeLessThan(0.9 * eat(false));
+  });
+
+  it("port people: pasts drawn for the slots of real ports, nothing after today", () => {
+    const day = Math.round(780 * YEAR);
+    let n = 0;
+    for (let h = 0; h < world.habitats.length && n < 40; h += 97) {
+      const owner = rp.ownerAt(h, day);
+      if (owner < 0) continue;
+      n++;
+      const info = {
+        port: h,
+        owner,
+        ownerSince: 0,
+        population: 1e6,
+        faith: 1,
+        guilds: [],
+        faction: null,
+        band: null,
+        bauble: false,
+        capital: false,
+        ruler: -1,
+        war: false,
+        strikes: [],
+      };
+      for (const p of portPeople(13, info, day, () => null)) {
+        const bg = drawBackground(
+          rp,
+          past,
+          { key: p.key, role: p.past, traits: p.traits, born: p.born, home: h, day },
+          13,
+        );
+        expect(bg.life.length).toBeGreaterThan(20);
+        for (const fct of bg.facts) expect(fct.day).toBeLessThanOrEqual(day);
+      }
+    }
+    expect(n).toBe(40);
   });
 });

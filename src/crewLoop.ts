@@ -56,7 +56,7 @@ export function portFaith(game: Game, habitat: number): number {
 }
 
 /** The world as a hand's past is drawn from it (null until the history is at hand). */
-function pastWorld(game: Game): PastWorld | null {
+export function pastWorld(game: Game): PastWorld | null {
   const s = game.live?.state;
   if (!s || !game.live?.view) return null;
   return {
@@ -144,6 +144,9 @@ export function crewTick(game: Game): void {
       },
     });
   }
+  // Errands past their day.
+  for (const e of game.port.overdue(day))
+    ship.note(`The errand for ${e.from} is overdue: they will think less of the captain`);
   // A refit may have shrunk the store rooms.
   if (c.stores > need.totals.stores) c.stores = need.totals.stores;
   const w = crewing(c.hands, need.totals, need.sailArea, need.plant);

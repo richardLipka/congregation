@@ -7,6 +7,12 @@ test("replay of the recorded history: timeline, epochs and ships in flight", asy
   await page.goto("/?year=800");
   await expect(page.getByTestId("ship-status")).toContainText("Docked at");
 
+  // The replay shows the live world's record: wait until it has been made.
+  await page.waitForFunction(
+    () => (window as unknown as { __congregation: { replay: unknown } }).__congregation.replay !== null,
+    null,
+    { timeout: 180_000 },
+  );
   await page.getByTestId("open-replay").click();
   await expect(page.getByTestId("replay-date")).toHaveText("Year 0, day 000", { timeout: 60_000 });
   await expect(page.getByTestId("replay-events")).toContainText("survives the landing");

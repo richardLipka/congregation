@@ -11,6 +11,8 @@ import { HISTORY_YEARS, dayOfYear, tOfDay } from "./hist/calendar";
 import { ShipsCompany, firstCrew } from "./sim/ship/crew";
 import { shipNeeds, storesPrice } from "./crewLoop";
 import { Contacts } from "./contacts";
+import { PortLedger } from "./sim/port/people";
+import { dayOfT } from "./hist/calendar";
 import { createUiStore, type Clock, type Store, type UiState } from "./ui/store";
 
 /** Everything the UI and renderer share: the generated world, its ephemeris, UI state and the clock. */
@@ -24,6 +26,8 @@ export interface Game {
   company: ShipsCompany;
   /** Other sunjammers as the captain knows them: seen by the instruments or reported in port. */
   contacts: Contacts;
+  /** The captain's dealings with people in port: acquaintances, what they told, errands carried. */
+  port: PortLedger;
   /** Where the ship can go from here, and through which refuelling stops (computed in the nav worker). */
   reach: Reach | null;
   /** Recorded history of this world (history engine), loaded when the replay is first opened. */
@@ -92,6 +96,7 @@ export function createGame(
     ship,
     company,
     contacts: new Contacts(),
+    port: new PortLedger(),
     reach: null,
     replay: null,
     live: null,
@@ -105,7 +110,11 @@ export function createGame(
   };
   ship.onIntercept = (c, goal) => {
     // Alongside a merchant: hands with a shipmate aboard her meet them.
-    if (goal === "rendezvous") company.met(c.id);
+    if (goal === "rendezvous") {
+      company.met(c.id);
+      for (const e of game.port.deliver("word", c.id, Math.floor(dayOfT(game.clock.t)), company))
+        game.ship.note(`Word from ${e.from} given to the ${e.targetName}: ${e.reward} q`);
+    }
     const k = game.contacts.identify(c.key);
     if (!k) return;
     const realm = game.live?.polity(k.polity)?.name;
@@ -123,6 +132,12 @@ export function createGame(
   ship.onDocked = (id) => {
     game.live?.act({ kind: "dock", habitat: id });
     company.arrive(id, world.config.seed);
+    const today = Math.floor(dayOfT(game.clock.t));
+    game.port.visit = today;
+    for (const e of game.port.deliver("letter", id, today, company))
+      game.ship.note(
+        `A letter from ${e.from} delivered at ${e.targetName}: ${e.state === "done" && today > e.due ? Math.round(e.reward / 2) : e.reward} q`,
+      );
     // The purser takes on stores in every port, as far as the purse allows.
     company.buyStores(shipNeeds(ship.built).totals.stores, storesPrice(game, id));
   };

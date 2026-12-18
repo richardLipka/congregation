@@ -1,6 +1,6 @@
 # People in port, generated on demand
 
-A proposal. Ports need people the captain can meet: harbourmasters, factors, priests, informants,
+Built (see §8). Ports need people the captain can meet: harbourmasters, factors, priests, informants,
 fences, hands looking for a berth, the crews of other ships. Storing them all for 10,000 habitats would
 cost memory and save-file size, and they would drift out of step with the history. This proposal stores
 none of them. A port's people are **derived when the ship docks** (or a panel shows the port) from the
@@ -80,8 +80,32 @@ The same rules work for a merchant met at sea. Its captain is in the live state 
 and hands are slots seeded by ship and voyage, drawn only when the ship is boarded, hailed or
 identified.
 
-## 7. Open questions
+## 7. Decisions
 
-1. Build the port roster now, or with cargo and trading (brokers and factors are trade's people)?
-2. How many talkers per port: a handful (and a "buy a round" action), or only named figures?
-3. Should port quests (from officials and factors) come before cargo or with it?
+1. Built before cargo and trading; brokers and factors will gain trade's dealings with it.
+2. Two to six talkers per port by population (log of it), and a round for them, once a visit.
+3. Errands now, of kinds that need no cargo: a letter to a port, word to a ship when alongside her.
+
+## 8. As built
+
+- **src/sim/port/people.ts** (pure): `portSlots`, `tenureKey`, `portPeople` (slots, tenure and
+  occupants), `errandOffer` and `PortLedger` (acquaintances, rumours told or sold, rounds, errands
+  taken, delivered and overdue).
+- **src/portLoop.ts**: `portInfo` reads a port from the live state and the record (owner and since
+  when, population, faith, guild halls, a faction's seat and its leader, an outlaw band on the port's
+  lanes, a bauble, capital and ruler, siege or blockade, plague and raid days); `portFolk` draws the
+  people and their pasts (`drawBackground`, roles per slot) for the day, cached for six ports. Fences
+  know their band's base (one in five is a cover); talkers and brokers often know a ship's run from
+  the port.
+- **Trust**: the person's own (dealings with the captain) plus the captain's standing with the port's
+  realm (half of it for the harbourmaster and the officer, a quarter for the rest). At 60 % they tell
+  for nothing (honourable ones a little sooner; the greedy never). Harbourmasters, officers and
+  priests never sell what they know; fences ask 40 % more.
+- **Errands**: a word to a shipmate (from their goal), a letter to a shrine, a cause or a lost home, or
+  (officials, factors, brokers, priests, organisers) a letter to another port of the realm on lanes
+  within a third of this orbit. Pay grows with the difference of the orbits. Delivered on docking or
+  on a rendezvous: paid, and trust +0.35. Past its day: trust −0.3 once, still deliverable at half pay.
+- **The Port station** (⚓, key A, docked only) lists the people, their lives, wishes, what they know
+  and their errands; its badge counts the errands carried (red when one is late).
+- **Not stored**: nobody but acquaintances (`game.port.known`) and errands. Saving the game will need
+  only those.

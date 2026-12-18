@@ -6,7 +6,7 @@ export const WARP_LEVELS = [1, 60, 3600, 86_400, 604_800, 2_592_000, 31_557_600]
 export const WARP_LABELS = ["1×", "1 min/s", "1 h/s", "1 d/s", "1 wk/s", "30 d/s", "1 yr/s"] as const;
 
 /** Ship stations opened from the station bar. */
-export type Station = "crew" | "contacts" | "decks" | "refit";
+export type Station = "crew" | "contacts" | "decks" | "refit" | "port";
 
 export interface UiState {
   warpIndex: number;

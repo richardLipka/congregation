@@ -126,6 +126,17 @@ test("live world: realms on the map, a habitat's society and market, the chronic
   await page.screenshot({ path: "test-results/crew.png" });
   await page.getByTestId("crew-close").click();
 
+  // The people of the port, drawn from its record: a life, a round for the talkers, an errand.
+  await page.getByTestId("open-port").click();
+  await expect(page.getByTestId("port-person").first()).toBeVisible();
+  await expect(page.getByTestId("port-panel")).toContainText("Harbourmaster");
+  await page.getByTestId("port-person-0").click();
+  await expect(page.getByTestId("port-life")).toContainText("Trust in you");
+  await page.getByTestId("port-round").click();
+  await expect(page.getByTestId("port-msg")).toContainText("round");
+  await page.screenshot({ path: "test-results/port.png" });
+  await page.getByTestId("port-close").click();
+
   // Other sunjammers on the instruments: target one and plan a flyby past it.
   await page.getByTestId("open-contacts").click();
   await expect(page.getByTestId("contact-row").first()).toBeVisible({ timeout: 30_000 });
