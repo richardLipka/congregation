@@ -30,6 +30,11 @@ export const MODE_LABEL: Record<PropulsionMode, string> = {
 export const ARRIVE_DISTANCE = DOCK_RANGE / 2;
 export const ARRIVE_SPEED = 100;
 
+/** What an intercept aims for: to come alongside (matching velocity) or to pass close at speed. */
+export type InterceptGoal = "rendezvous" | "flyby";
+/** A flyby counts as made if the closest approach is within this distance (m). */
+export const FLYBY_RANGE = 2e7;
+
 export type AutopilotPhase = "departure" | "sailing" | "coast" | "correction" | "braking";
 
 export const PHASE_LABEL: Record<AutopilotPhase, string> = {
@@ -54,6 +59,10 @@ export interface AutopilotRequest {
   /** Planned arrival time (absolute). */
   arrival: number;
   mode: PropulsionMode;
+  /** Rendezvous (default) or flyby. */
+  goal?: InterceptGoal;
+  /** Flyby: the closest approach that counts as made (m). */
+  flybyRange?: number;
 }
 
 export interface AutopilotResult {
@@ -70,6 +79,8 @@ export interface AutopilotResult {
   ionDv: number;
   minSunDistance: number;
   end: ShipState;
+  /** Flyby: the closest approach (time, distance, relative speed). */
+  closest?: { t: number; distance: number; speed: number };
   /** Sampled trajectory of the simulated flight (usable as the ship's prediction). */
   trajectory: Prediction;
 }
@@ -125,6 +136,9 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
   let departed = false;
   let miss: number;
   let relSpeed: number;
+  const flyby = req.goal === "flyby";
+  const flybyRange = req.flybyRange ?? FLYBY_RANGE;
+  const closest = { t: s.t, distance: Infinity, speed: 0 };
 
   // Trajectory samples.
   const tt: number[] = [s.t];
@@ -146,7 +160,14 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
     const dv = sub(tgtNow.v, s.v);
     miss = norm(dr);
     relSpeed = norm(dv);
-    if (miss < ARRIVE_DISTANCE && relSpeed < ARRIVE_SPEED) {
+    if (flyby) {
+      if (miss < closest.distance) Object.assign(closest, { t: s.t, distance: miss, speed: relSpeed });
+      // Past the planned time and drawing away: the pass is over.
+      if (s.t > T && (miss > 1.5 * closest.distance || s.t > T + 3 * DAY)) {
+        success = closest.distance <= flybyRange;
+        break;
+      }
+    } else if (miss < ARRIVE_DISTANCE && relSpeed < ARRIVE_SPEED) {
       // Docking absorbs the last relative velocity with propellant; an empty tank cannot dock.
       success = s.mass - spec.dryMass >= propellantFor(spec, s.mass, relSpeed);
       break;
@@ -165,14 +186,19 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
       const tgo = T - s.t;
       const tgtArr = bodyState(target, T);
       const lam = tgo > 0.5 * DAY ? solveLambert(s.r, tgtArr.r, tgo, SUN_GM, refNormal) : null;
-      if (!lam) {
+      if (flyby && !lam) {
+        // The last hours: coast through the pass, sampled finely enough to find the closest approach.
+        label = "coast";
+        dt = Math.max(300, Math.min(COAST_STEP, Math.abs(tgo) / 8));
+      } else if (!lam) {
         phase = "terminal";
         brakeStart = s.t;
       } else {
         const vArrRel = norm(sub(tgtArr.v, lam.v2));
         // Sail first brakes earlier and more gently, so that the sail can take much of the braking.
-        const tBrake =
-          aBrake > 0
+        const tBrake = flyby
+          ? -Infinity
+          : aBrake > 0
             ? mode === "sail"
               ? Math.max((4.5 * vArrRel) / aBrake + DAY, SAIL_BRAKE_SHARE * tof)
               : (4.5 * vArrRel) / aBrake + DAY
@@ -293,6 +319,10 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
   const tgtEnd = bodyState(target, s.t);
   miss = norm(sub(tgtEnd.r, s.r));
   relSpeed = norm(sub(tgtEnd.v, s.v));
+  if (flyby) {
+    miss = closest.distance;
+    relSpeed = closest.speed;
+  }
   if (kind.length > 1) kind[0] = kind[1]!;
   return {
     plan: { segments: mergeSegments(segments) },
@@ -305,6 +335,7 @@ export function simulateAutopilot(req: AutopilotRequest): AutopilotResult {
     sailDv,
     ionDv,
     minSunDistance: minSun,
+    ...(flyby ? { closest: { ...closest } } : {}),
     end: s,
     trajectory: {
       t: Float64Array.from(tt),

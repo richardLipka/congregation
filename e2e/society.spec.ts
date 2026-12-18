@@ -16,6 +16,11 @@ type Hook = {
   __congregationMap: { overview(): void; distance: number; pitch: number; traffic: { visible: number } };
 };
 
+type ContactHook = {
+  __congregation: {
+    contacts: { list(): { id: number; inRange: boolean; distance: number; arrive: number }[] };
+  };
+};
 type CrewHook = { __congregation: { company: { hands: { person: number }[] } } };
 
 /** The live world of year 800 (the engine restored from its keyframe): map, habitat society, chronicle. */
@@ -114,6 +119,29 @@ test("live world: realms on the map, a habitat's society and market, the chronic
   await expect(page.getByTestId("crew-news").locator("li").first()).toBeVisible();
   await page.screenshot({ path: "test-results/crew.png" });
   await page.getByTestId("crew-close").click();
+
+  // Other sunjammers on the instruments: target one and plan a flyby past it.
+  await page.getByTestId("open-contacts").click();
+  await expect(page.getByTestId("contact-row").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("contacts-table")).toContainText("Unknown sunjammer");
+  // A ship near by with a long way still to sail, so that the window for a flyby is wide.
+  const pick = await page.evaluate(() => {
+    const g = (window as unknown as ContactHook).__congregation;
+    const near = g.contacts
+      .list()
+      .slice(0, 60)
+      .filter((c) => c.inRange && c.distance < 0.3 * 1.496e11);
+    return near.sort((a, b) => b.arrive - a.arrive)[0]!.id;
+  });
+  await page.getByTestId(`contact-target-${pick}`).click();
+  await expect(page.getByTestId("ship-contact")).toContainText("unknown sunjammer");
+  await page.getByTestId("contact-intercept").click();
+  await expect(page.getByTestId("nav-contact")).toContainText("unknown sunjammer");
+  await page.getByTestId("nav-goal").selectOption("flyby");
+  await expect(page.getByTestId("routes")).toContainText("✓ pass", { timeout: 120_000 });
+  await page.screenshot({ path: "test-results/intercept.png" });
+  await page.getByTestId("engage").first().click();
+  await expect(page.getByTestId("autopilot")).toContainText("pass the unknown sunjammer");
 
   // Merchant sunjammers and railgun food in flight on the map.
   await page.evaluate(() => {

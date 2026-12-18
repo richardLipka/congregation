@@ -8,6 +8,8 @@ import { bodyState } from "../sim/nav/bodies";
 import { defaultWindow, type Porkchop, type PorkchopRequest, type RouteOption } from "../sim/nav/porkchop";
 import { formatDuration } from "../sim/time";
 import { fmtKm } from "./format";
+import type { ContactGoal } from "../sim/ship/controller";
+import { uncertainty } from "../contacts";
 import { bump } from "./shipActions";
 import { ReachLine } from "./ReachViews";
 import type { UiState } from "./store";
@@ -41,7 +43,8 @@ function originOf(game: Game): Body {
 interface Computed {
   porkchop: Porkchop;
   routes: RouteOption[];
-  target: number;
+  /** What it was computed for: "h:<habitat>" or "c:<contact key>:<goal>". */
+  target: string;
   mode: PropulsionMode;
   ms: number;
 }
@@ -63,6 +66,9 @@ export function NavComputer({
   const { ship, world, clock } = game;
   void ui.shipVersion;
   const target = ship.target;
+  const contact = ship.contact;
+  const [goal, setGoal] = useState<ContactGoal>("rendezvous");
+  const tkey = contact ? `c:${contact.key}:${goal}` : target !== null ? `h:${target}` : null;
   const [mode, setMode] = useState<PropulsionMode>("sail");
   const [data, setData] = useState<Computed | null>(null);
   const [custom, setCustom] = useState<RouteOption | null>(null);
@@ -73,17 +79,31 @@ export function NavComputer({
   const reqSeq = useRef(0);
 
   const compute = useCallback(() => {
-    if (target === null || target === ship.dockedAt) return;
+    if (tkey === null || (!contact && target === ship.dockedAt)) return;
     const origin = originOf(game);
-    const tgt: Body = { kind: "orbit", elements: world.habitats[target]!.elements };
+    const tgt: Body = contact ? contact.body : { kind: "orbit", elements: world.habitats[target!]!.elements };
+    const w = defaultWindow(origin, tgt, clock.t);
+    if (contact) {
+      // Meet it before it makes port.
+      const end = contact.arrive - 0.5 * DAY;
+      w.tofMax = Math.min(w.tofMax, end - clock.t);
+      w.tofMin = Math.min(w.tofMin, 0.5 * w.tofMax);
+      w.depEnd = Math.max(clock.t + DAY, Math.min(w.depEnd, end - w.tofMin));
+      if (w.tofMax < 2 * DAY) {
+        setError(`The ${contact.name} makes port before the ship could reach it.`);
+        setData(null);
+        return;
+      }
+    }
     const req: PorkchopRequest = {
       spec: ship.spec,
       mass: ship.state.mass,
       origin,
       target: tgt,
-      ...defaultWindow(origin, tgt, clock.t),
+      ...w,
       nDep: GRID,
       nTof: GRID,
+      ...(contact && goal === "flyby" ? { goal: "flyby" as const } : {}),
     };
     const seq = ++reqSeq.current;
     setBusy("Computing transfer windows…");
@@ -93,7 +113,7 @@ export function NavComputer({
       .request<"plan">({ type: "plan", req, mode })
       .then((r) => {
         if (seq !== reqSeq.current) return;
-        setData({ porkchop: r.porkchop, routes: r.routes, target, mode, ms: r.ms });
+        setData({ porkchop: r.porkchop, routes: r.routes, target: tkey, mode, ms: r.ms });
         setBusy(null);
       })
       .catch((e: Error) => {
@@ -101,13 +121,13 @@ export function NavComputer({
         setError(e.message);
         setBusy(null);
       });
-  }, [game, nav, mode, target, ship, world, clock]);
+  }, [game, nav, mode, target, contact, goal, tkey, ship, world, clock]);
 
   // Recompute when the target or propulsion mode changes.
   useEffect(() => {
-    if (data?.target === target && data?.mode === mode) return;
+    if (data?.target === tkey && data?.mode === mode) return;
     compute();
-  }, [target, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tkey, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const simulateCell = (i: number, j: number) => {
     if (!data) return;
@@ -285,7 +305,8 @@ export function NavComputer({
 
   const engage = (r: RouteOption) => {
     if (data === null) return;
-    ship.engage(r, data.target);
+    if (contact) ship.engageIntercept(r, contact, goal);
+    else if (target !== null) ship.engage(r, target);
     bump(game);
     onClose();
   };
@@ -293,7 +314,7 @@ export function NavComputer({
   // A computation is stale once the ship has left the state it was computed from.
   let stale: string | null = null;
   if (data && pc) {
-    if (data.target !== target) stale = "Target changed";
+    if (data.target !== tkey) stale = "Target changed";
     else if (JSON.stringify(pc.req.spec) !== JSON.stringify(ship.spec)) stale = "Ship refitted";
     else if (pc.req.origin.kind === "orbit" && ship.dockedAt === null) stale = "Ship has undocked";
     else if (pc.req.origin.kind === "state") {
@@ -305,16 +326,42 @@ export function NavComputer({
       stale = "Departure window has moved";
   }
 
+  // How far the contact's track may be off at a time (from the latest contact data).
+  const trackError = (t: number) => {
+    const c = contact ? game.contacts.map.get(contact.key) : undefined;
+    return c ? fmtKm(uncertainty(c, t)) : "";
+  };
+
   const hv = hover && pc ? { ...hover, k: hover.i * pc.tofs.length + hover.j } : null;
 
   return (
     <div className="navpanel panel" data-testid="nav-computer">
       <div className="plan-header">
         <h3>Navigation computer</h3>
-        {target !== null && (
+        {contact ? (
           <span>
-            → <b>{world.habitats[target]!.name}</b>
+            → <b data-testid="nav-contact">{contact.name}</b>
           </span>
+        ) : (
+          target !== null && (
+            <span>
+              → <b>{world.habitats[target]!.name}</b>
+            </span>
+          )
+        )}
+        {contact && (
+          <label className="horizon">
+            Aim
+            <select
+              value={goal}
+              data-testid="nav-goal"
+              onChange={(e) => setGoal(e.target.value as ContactGoal)}
+            >
+              <option value="rendezvous">Rendezvous (come alongside)</option>
+              <option value="flyby">Flyby (pass close)</option>
+              <option value="shadow">Shadow (follow at a distance)</option>
+            </select>
+          </label>
         )}
         <label className="horizon">
           Drive
@@ -330,7 +377,7 @@ export function NavComputer({
             ))}
           </select>
         </label>
-        <button onClick={compute} disabled={target === null || busy !== null}>
+        <button onClick={compute} disabled={tkey === null || busy !== null}>
           ↻ Recompute
         </button>
         <button className="close" onClick={onClose} title="Close (N)">
@@ -338,9 +385,12 @@ export function NavComputer({
         </button>
       </div>
 
-      {target === null ? (
-        <p className="hint">Select a habitat and set it as target (T) to plan a transfer.</p>
-      ) : target === ship.dockedAt ? (
+      {tkey === null ? (
+        <p className="hint">
+          Select a habitat and set it as target (T) to plan a transfer, or choose a sunjammer in the ship's
+          contacts to intercept it.
+        </p>
+      ) : !contact && target === ship.dockedAt ? (
         <p className="hint">The ship is already docked at the target.</p>
       ) : (
         <>
@@ -419,7 +469,16 @@ export function NavComputer({
                 a sunward kick when heading inward and for braking when heading outward. Ion + sail: ion
                 burns, the sail helping. Each route below is flown in full.
               </p>
-              <ReachLine game={game} ui={ui} id={target} />
+              {contact ? (
+                <p className="hint" data-testid="nav-intercept-hint">
+                  The {contact.name} keeps to its transfer arc until it makes port{" "}
+                  {formatDuration(Math.max(0, contact.arrive - clock.t))} from now. Rendezvous comes
+                  alongside; shadow keeps {fmtKm(ship.shadowDistance)} behind it; a flyby passes within{" "}
+                  {fmtKm(2e7)} without braking. The ± column is how far its track may be off at the meeting.
+                </p>
+              ) : (
+                target !== null && <ReachLine game={game} ui={ui} id={target} />
+              )}
               {data && <p className="hint">Computed in {data.ms.toFixed(0)} ms.</p>}
               {error && <p className="warn">{error}</p>}
               {stale && (
@@ -443,13 +502,14 @@ export function NavComputer({
                   <th>Propellant</th>
                   <th title="Share of the velocity change given by the sail">Sail</th>
                   <th>Result</th>
+                  {contact && <th title="Error of the contact's track at the meeting">±</th>}
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {allRoutes.length === 0 && (
                   <tr>
-                    <td colSpan={10} className="hint">
+                    <td colSpan={contact ? 11 : 10} className="hint">
                       No transfer in this window is within the ship's capability. Refuel, sail via refuelling
                       stops (above), or pick a cell to try.
                     </td>
@@ -472,10 +532,17 @@ export function NavComputer({
                       <td>{(res.propellantUsed / 1000).toFixed(1)} t</td>
                       <td>{Math.round((100 * res.sailDv) / Math.max(res.sailDv + res.ionDv, 1))} %</td>
                       <td className={res.success ? "" : "warn"}>
-                        {res.success
-                          ? "✓ rendezvous"
-                          : `miss ${fmtKm(res.missDistance)}, ${(res.relativeSpeed / 1000).toFixed(2)} km/s`}
+                        {res.closest
+                          ? `${res.success ? "✓ pass" : "miss:"} ${fmtKm(res.closest.distance)} at ${(res.closest.speed / 1000).toFixed(1)} km/s`
+                          : res.success
+                            ? contact
+                              ? goal === "shadow"
+                                ? "✓ shadowing"
+                                : "✓ alongside"
+                              : "✓ rendezvous"
+                            : `miss ${fmtKm(res.missDistance)}, ${(res.relativeSpeed / 1000).toFixed(2)} km/s`}
                       </td>
+                      {contact && <td>{trackError(res.closest?.t ?? res.endTime)}</td>}
                       <td>
                         <button
                           data-testid="engage"

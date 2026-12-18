@@ -289,7 +289,10 @@ function useReach(game: Game, nav: NavClient | null): void {
 /** The ship's company lives with the clock. */
 function useCrew(game: Game): void {
   useEffect(() => {
-    const id = setInterval(() => crewTick(game), 100);
+    const id = setInterval(() => {
+      crewTick(game);
+      game.contacts.update(game);
+    }, 100);
     return () => clearInterval(id);
   }, [game]);
 }

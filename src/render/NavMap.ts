@@ -292,7 +292,7 @@ export class NavMap {
       (l.material as THREE.LineBasicMaterial).opacity = 0.35 * THREE.MathUtils.clamp(fade * 1.5, 0, 1);
     });
 
-    if (this.traffic) this.traffic.selectedShip = ui.selectedShip;
+    if (this.traffic) this.traffic.selectedShip = ui.selectedShip ?? this.ship?.contact?.id ?? null;
     this.traffic?.update(state, this.target, this.clock.t, this.renderer.getPixelRatio(), ui.showTraffic);
     this.replayLayer.update(rp, this.target, this.renderer.getPixelRatio(), ui.showTraffic);
     this.updateFocusLine(ui);

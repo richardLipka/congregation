@@ -24,13 +24,15 @@ self.onmessage = (e: MessageEvent<NavRequest>) => {
       const start = departureState(msg.req, msg.departure);
       const tgt = bodyState(msg.req.target, msg.departure + msg.tof);
       const lam = solveLambert(start.r, tgt.r, msg.tof, SUN_GM, unit(cross(start.r, start.v)));
-      const impulsiveDv = lam ? norm(sub(lam.v1, start.v)) + norm(sub(tgt.v, lam.v2)) : NaN;
+      const brake = msg.req.goal === "flyby" ? 0 : 1;
+      const impulsiveDv = lam ? norm(sub(lam.v1, start.v)) + brake * norm(sub(tgt.v, lam.v2)) : NaN;
       const result = simulateAutopilot({
         spec: msg.req.spec,
         start,
         target: msg.req.target,
         arrival: msg.departure + msg.tof,
         mode: msg.mode,
+        goal: msg.req.goal,
       });
       post({
         id: msg.id,

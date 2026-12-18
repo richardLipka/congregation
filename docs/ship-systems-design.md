@@ -354,6 +354,19 @@ ship counts today) gain templates of these, so the ships the player meets are bu
    and skills, needs, comfort and morale; loops running while flying (at warp, by daily sums); stores
    bought in port. The augur's predicted opening windows (from the engine's bauble beliefs) and the bone
    reader's instant news.
+3b. **Contacts and intercepts** (done: src/contacts.ts, src/sim/nav/bodies.ts voyage bodies, the
+   autopilot's flyby, ShipController.engageIntercept / formation, src/ui/ContactsPanel.tsx): other
+   sunjammers as the captain knows them. Sails shine in sunlight, so the ship's instruments see a sail
+   within a range that grows with its size and the sunlight on it, an observatory and a navigator; a
+   ship in range is tracked, and its track's error shrinks with the length of the track and grows while
+   it is out of sight. In port the harbour names the ships that left lately and those bound there.
+   Merchants keep to their transfer arcs, so a track holds until they make port. The navigation computer
+   plans a **rendezvous** (come alongside), a **flyby** (pass within 20,000 km without braking, far
+   cheaper) or **shadowing** (follow 30,000 km behind); after a rendezvous or while shadowing the ship
+   keeps station until it breaks off or the other ship makes port (a rendezvous comes into port with
+   it). Seen only on the instruments a ship is an unknown sail of a rough size; the harbour gives its
+   name, and a pass within 50,000 km shows the hull. That close look is where the identification
+   minigame (shape and size from the sensor picture) will come, with the sensor plot of step 5.
 4. **Cargo in holds:** trading with the live markets (the reputation's trade deed is already wired).
 5. **Local combat scene:** sensor plot, uncertainty ellipses, railguns with pulse stores and heat, AI
    ships from the same parts.

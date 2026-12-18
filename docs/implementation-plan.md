@@ -147,6 +147,15 @@ Limits come from *content* and *UI clutter* (labels, LOD, filters), not physics.
 > foresees the next; news comes by ship, as old as its voyage to the last port, unless a bone reader
 > hears it the day it happens (src/sim/ship/crew.ts, src/hist/crewing.ts, src/crewLoop.ts,
 > src/ui/CrewPanel.tsx).
+>
+> **Done — contacts and intercepts:** other sunjammers are contacts, not the world's truth: seen by the
+> ship's instruments (sails shine in sunlight: bigger sails nearer the Sun are seen farther) and tracked
+> with an error that shrinks the longer they are watched, or reported by name in port. Merchants keep to
+> their transfer arcs, so a contact is a body the navigation computer can aim at: a rendezvous comes
+> alongside, a flyby passes close without braking, shadowing follows at a distance; the ship then keeps
+> station until it breaks off or the other ship makes port. A close pass identifies the hull (the
+> identification minigame is left for the sensor plot of the combat step) (src/contacts.ts,
+> src/ui/ContactsPanel.tsx, src/sim/nav/bodies.ts).
 
 * **Top-down ship view** (ortho camera): deck grid, rooms, crew walking (rot.js A\*), jobs and needs (utility AI).
 * Ship editor on the same grid; the ship layout is the single model reused by combat damage and boarding maps.

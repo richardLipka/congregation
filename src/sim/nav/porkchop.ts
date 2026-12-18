@@ -2,7 +2,12 @@ import { DAY, SUN_GM, YEAR } from "../constants";
 import { propellantFor, type ShipSpec } from "../ship/spec";
 import { budgetPropellant, sailBudget, splitSunward } from "./sailBudget";
 import { cross, norm, sub, unit } from "../ship/vec";
-import { simulateAutopilot, type AutopilotResult, type PropulsionMode } from "./autopilot";
+import {
+  simulateAutopilot,
+  type AutopilotResult,
+  type InterceptGoal,
+  type PropulsionMode,
+} from "./autopilot";
 import { bodyState, type Body } from "./bodies";
 import { solveLambert } from "./lambert";
 
@@ -18,6 +23,8 @@ export interface PorkchopRequest {
   tofMax: number;
   nDep: number;
   nTof: number;
+  /** Rendezvous (match the target's velocity, the default) or flyby (pass it close, no braking). */
+  goal?: InterceptGoal;
 }
 
 export interface Porkchop {
@@ -82,7 +89,8 @@ export function computePorkchop(req: PorkchopRequest): Porkchop {
         sailShare.push(0);
         continue;
       }
-      const total = norm(sub(lam.v1, o.v)) + norm(sub(t.v, lam.v2));
+      const flyby = req.goal === "flyby";
+      const total = norm(sub(lam.v1, o.v)) + (flyby ? 0 : norm(sub(t.v, lam.v2)));
       dv.push(total);
       const ok =
         propellantFor(req.spec, req.mass, total * FINITE_BURN_MARGIN) <= propellant &&
@@ -93,7 +101,7 @@ export function computePorkchop(req: PorkchopRequest): Porkchop {
         req.spec,
         req.mass,
         splitSunward(sub(lam.v1, o.v), o.r),
-        splitSunward(sub(t.v, lam.v2), t.r),
+        flyby ? { free: 0, sun: 0, r: norm(t.r) } : splitSunward(sub(t.v, lam.v2), t.r),
         tof,
       );
       sailPropellant.push(budgetPropellant(req.spec, req.mass, b));
@@ -134,6 +142,7 @@ export function simulateRoute(
     target: req.target,
     arrival: departure + tof,
     mode,
+    goal: req.goal,
   });
   return { label, departure, tof, impulsiveDv: pc.dv[i * pc.tofs.length + j]!, mode, result };
 }

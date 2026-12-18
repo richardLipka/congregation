@@ -3,6 +3,7 @@ import type { Ephemeris } from "../sim/ephemeris";
 import { ArcKind } from "../sim/ship/propagate";
 import { predictedStateAt, sampleIndex } from "../sim/ship/predict";
 import type { ShipController } from "../sim/ship/controller";
+import { bodyState } from "../sim/nav/bodies";
 
 export const ARC_COLOR: Record<ArcKind, string> = {
   [ArcKind.Coast]: "#8394ad",
@@ -202,7 +203,7 @@ export class ShipLayer {
     if (ship.target !== null) {
       const s = this.eph.stateAt(ship.target, t);
       targetNow = [s.x, s.y, s.z];
-    }
+    } else if (ship.contact) targetNow = bodyState(ship.contact.body, t).r;
     set(1, targetNow, TARGET_COLOR, 24, 2);
     const ap = ship.approach && ship.approach.t >= t ? ship.approach : null;
     set(2, ap ? ap.shipPos : null, SHIP_COLOR, 14, 1);

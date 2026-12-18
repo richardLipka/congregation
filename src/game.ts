@@ -10,6 +10,7 @@ import { welcomeIn } from "./hist/liveState";
 import { HISTORY_YEARS, dayOfYear, tOfDay } from "./hist/calendar";
 import { ShipsCompany, firstCrew } from "./sim/ship/crew";
 import { shipNeeds, storesPrice } from "./crewLoop";
+import { Contacts } from "./contacts";
 import { createUiStore, type Clock, type Store, type UiState } from "./ui/store";
 
 /** Everything the UI and renderer share: the generated world, its ephemeris, UI state and the clock. */
@@ -21,6 +22,8 @@ export interface Game {
   ship: ShipController;
   /** The ship's company: named hands, the stores they live on and the captain's purse. */
   company: ShipsCompany;
+  /** Other sunjammers as the captain knows them: seen by the instruments or reported in port. */
+  contacts: Contacts;
   /** Where the ship can go from here, and through which refuelling stops (computed in the nav worker). */
   reach: Reach | null;
   /** Recorded history of this world (history engine), loaded when the replay is first opened. */
@@ -88,6 +91,7 @@ export function createGame(
     clock: { t: t0 },
     ship,
     company,
+    contacts: new Contacts(),
     reach: null,
     replay: null,
     live: null,
@@ -98,6 +102,21 @@ export function createGame(
     const s = game.live?.state;
     if (!s || welcomeIn(s, id)) return null;
     return `refused by the ${game.live!.polity(s.owner[id]!)?.name ?? "realm"}`;
+  };
+  ship.onIntercept = (c) => {
+    const k = game.contacts.identify(c.key);
+    if (!k) return;
+    const realm = game.live?.polity(k.polity)?.name;
+    game.ship.note(
+      `Seen close: she is the ${k.name}${realm ? ` of the ${realm}` : ""}, ${Math.round(k.sail / 1e6)} km² of sail`,
+    );
+    // The target keeps its new name.
+    if (game.ship.contact?.key === k.key) game.ship.contact = { ...game.ship.contact, name: k.name };
+    if (game.ship.formation?.contact.key === k.key)
+      game.ship.formation = {
+        ...game.ship.formation,
+        contact: { ...game.ship.formation.contact, name: k.name },
+      };
   };
   ship.onDocked = (id) => {
     game.live?.act({ kind: "dock", habitat: id });

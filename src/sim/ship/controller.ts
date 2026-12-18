@@ -5,14 +5,47 @@ import { closestApproach, predict, type Approach, type Prediction } from "./pred
 import { propagateShip, type ShipState } from "./propagate";
 import { DOCK_RANGE, propellantFor, type ShipSpec } from "./spec";
 import type { PhaseSpan, PropulsionMode } from "../nav/autopilot";
+import { bodyState, type Body } from "../nav/bodies";
 import type { RouteOption } from "../nav/porkchop";
 import { predictedStateAt } from "./predict";
 
 export { DOCK_RANGE };
 
+const fmtKm = (m: number) => `${Math.round(m / 1000).toLocaleString("en")} km`;
+
+/** What the ship does with another sunjammer: come alongside, pass it close, or follow at a distance. */
+export type ContactGoal = "rendezvous" | "flyby" | "shadow";
+
+/** Another sunjammer as a target: its voyage (a Body) and where it is bound. */
+export interface ContactTarget {
+  /** Contact key (merchant id and departure day) and merchant id. */
+  key: string;
+  id: number;
+  name: string;
+  body: Body;
+  /** Destination habitat and arrival time there. */
+  to: number;
+  arrive: number;
+}
+
+/** Distance kept when alongside, and the default distance when shadowing (m). */
+export const ALONGSIDE = 2e3;
+export const SHADOW_DISTANCE = 3e7;
+
+/** Keeping station with another ship. */
+export interface Formation {
+  contact: ContactTarget;
+  goal: "rendezvous" | "shadow";
+  distance: number;
+  since: number;
+}
+
 /** An engaged autopilot route. */
 export interface AutopilotState {
+  /** Habitat to dock at (−1: the route is an intercept of `contact`). */
   target: number;
+  contact?: ContactTarget;
+  goal?: ContactGoal;
   mode: PropulsionMode;
   departure: number;
   arrival: number;
@@ -66,6 +99,12 @@ export class ShipController {
    * told about every docking. Set by the game once the society exists.
    */
   dockGuard: ((id: number, t: number) => string | null) | null = null;
+  /** Another sunjammer chosen as the target (exclusive with `target`). */
+  contact: ContactTarget | null = null;
+  /** Station kept with another ship after a rendezvous or while shadowing it. */
+  formation: Formation | null = null;
+  /** Told when an intercept is made: alongside, shadowing, or passed (closest distance). */
+  onIntercept: ((c: ContactTarget, goal: ContactGoal, distance: number) => void) | null = null;
   onDocked: ((id: number, t: number) => void) | null = null;
 
   /**
@@ -110,6 +149,24 @@ export class ShipController {
       this.dockedAt = null;
       this.version++;
     }
+    if (this.formation) {
+      const f = this.formation;
+      if (t < f.contact.arrive) {
+        this.state = this.formationState(f, t);
+        return;
+      }
+      // The other ship reaches port: come in with it, or (shadowing) drift on.
+      this.state = this.formationState(f, f.contact.arrive);
+      this.formation = null;
+      if (f.goal === "rendezvous" && this.checkDock(f.contact.to).ok) {
+        this.log(`Came into port with the ${f.contact.name} at`, "arrival", f.contact.to);
+        this.dock(f.contact.to);
+        this.state = this.habitatState(f.contact.to, t, this.state.mass);
+        return;
+      }
+      this.log(`The ${f.contact.name} has made port; station kept no longer near`, "info", f.contact.to);
+      this.repredict();
+    }
     const before = this.propellant;
     // The autopilot ends with docking at the end of its plan.
     const ap = this.autopilot;
@@ -119,6 +176,11 @@ export class ShipController {
       this.finishAutopilot(ap);
       if (this.dockedAt !== null) {
         this.state = this.habitatState(this.dockedAt, t, this.state.mass);
+        return;
+      }
+      // Alongside or shadowing from the end of the route: keep station for the rest of this step.
+      if (this.formation) {
+        this.advance(t);
         return;
       }
     }
@@ -131,6 +193,10 @@ export class ShipController {
 
   private finishAutopilot(ap: AutopilotState): void {
     this.autopilot = null;
+    if (ap.contact) {
+      this.finishIntercept(ap.contact, ap.goal ?? "rendezvous");
+      return;
+    }
     const check = this.checkDock(ap.target);
     if (check.ok) {
       this.log("Arrived and docked at", "arrival", ap.target);
@@ -145,6 +211,85 @@ export class ShipController {
     }
   }
 
+  /** An intercept's plan has run out: alongside, shadowing, or the pass is over. */
+  private finishIntercept(c: ContactTarget, goal: ContactGoal): void {
+    // The route is flown: its segments are spent.
+    this.plan = { segments: [] };
+    const o = bodyState(c.body, this.state.t);
+    const s = this.state;
+    const distance = Math.hypot(s.r[0] - o.r[0], s.r[1] - o.r[1], s.r[2] - o.r[2]);
+    const speed = Math.hypot(s.v[0] - o.v[0], s.v[1] - o.v[1], s.v[2] - o.v[2]);
+    if (goal === "flyby") {
+      const pass = this.lastPass ?? { distance, speed };
+      this.log(
+        `Passed the ${c.name} at ${fmtKm(pass.distance)}, ${(pass.speed / 1000).toFixed(1)} km/s`,
+        "arrival",
+      );
+      this.onIntercept?.(c, goal, pass.distance);
+      this.repredict();
+      return;
+    }
+    if (distance < 2 * DOCK_RANGE && speed < 500 && this.state.t < c.arrive) {
+      const kept = goal === "shadow" ? Math.max(distance, this.shadowDistance) : ALONGSIDE;
+      this.formation = { contact: c, goal, distance: kept, since: this.state.t };
+      this.prediction = null;
+      this.approach = null;
+      this.log(
+        goal === "shadow" ? `Shadowing the ${c.name} at ${fmtKm(kept)}` : `Alongside the ${c.name}`,
+        "arrival",
+      );
+      this.onIntercept?.(c, goal, kept);
+      this.version++;
+      return;
+    }
+    this.log(`Missed the ${c.name}: ${fmtKm(distance)} away at ${speed.toFixed(0)} m/s`, "warning");
+    this.repredict();
+  }
+
+  /** A line in the ship's log (for what the game around the ship learns). */
+  note(text: string, kind: ShipEvent["kind"] = "info"): void {
+    this.log(text, kind);
+  }
+
+  /** Distance kept when shadowing (m). */
+  shadowDistance = SHADOW_DISTANCE;
+  /** The closest approach of the last flyby route engaged. */
+  private lastPass: { distance: number; speed: number } | null = null;
+
+  /** Where the ship is while keeping station: behind the other ship along its track. */
+  private formationState(f: Formation, t: number): ShipState {
+    const o = bodyState(f.contact.body, t);
+    const vn = Math.hypot(o.v[0], o.v[1], o.v[2]) || 1;
+    const k = f.distance / vn;
+    return {
+      t,
+      r: [o.r[0] - o.v[0] * k, o.r[1] - o.v[1] * k, o.r[2] - o.v[2] * k],
+      v: [...o.v],
+      mass: this.state.mass,
+    };
+  }
+
+  /** Stop keeping station: the ship coasts on from where it is. */
+  breakOff(): void {
+    const f = this.formation;
+    if (!f) return;
+    this.formation = null;
+    this.log(`Broke off from the ${f.contact.name}`, "info");
+    this.repredict();
+  }
+
+  /** Choose another sunjammer as the target (null: none). */
+  setContact(c: ContactTarget | null): void {
+    if (this.autopilot && this.autopilot.contact?.key !== c?.key) this.disengage();
+    this.contact = c;
+    if (c) {
+      this.target = null;
+      this.voyage = [];
+    }
+    this.updateApproach();
+    this.version++;
+  }
+
   private log(text: string, kind: ShipEvent["kind"], habitat?: number): void {
     this.events.push({ t: this.state.t, text, kind, habitat });
     this.eventCount++;
@@ -155,6 +300,7 @@ export class ShipController {
   /** Manual plan edits take the ship off autopilot. */
   setPlan(plan: FlightPlan): void {
     this.autopilot = null;
+    this.formation = null;
     this.plan = prunePlan(plan, this.state.t);
     this.repredict();
   }
@@ -164,17 +310,38 @@ export class ShipController {
     // Picking another target abandons a voyage.
     if (id !== this.target) this.voyage = [];
     this.target = id;
+    if (id !== null) this.contact = null;
     this.updateApproach();
     this.version++;
   }
 
   /** Fly a route computed by the navigation computer. Replaces the current plan. */
   engage(route: RouteOption, target: number): void {
+    this.engageRoute(route, target, null, undefined);
+  }
+
+  /** Fly an intercept of another sunjammer computed by the navigation computer. */
+  engageIntercept(route: RouteOption, contact: ContactTarget, goal: ContactGoal): void {
+    this.engageRoute(route, -1, contact, goal);
+  }
+
+  private engageRoute(
+    route: RouteOption,
+    target: number,
+    contact: ContactTarget | null,
+    goal: ContactGoal | undefined,
+  ): void {
     const r = route.result;
+    this.formation = null;
     this.plan = { segments: r.plan.segments.map((s) => ({ ...s, id: this.newSegmentId() })) };
-    this.target = target;
+    if (contact) {
+      this.contact = contact;
+      this.target = null;
+      this.lastPass = r.closest ? { distance: r.closest.distance, speed: r.closest.speed } : null;
+    } else this.target = target;
     this.autopilot = {
       target,
+      ...(contact ? { contact, goal } : {}),
       mode: route.mode,
       departure: route.departure,
       arrival: r.endTime,
@@ -215,6 +382,13 @@ export class ShipController {
 
   /** Recompute the predicted trajectory from the current state. */
   repredict(): void {
+    // Keeping station: the ship goes where the other ship goes, no prediction of its own.
+    if (this.formation) {
+      this.prediction = null;
+      this.approach = null;
+      this.version++;
+      return;
+    }
     if (this.autopilot) {
       this.updateApproach();
       this.version++;
@@ -318,6 +492,18 @@ export class ShipController {
   }
 
   private updateApproach(): void {
+    const c = this.contact;
+    if (c && this.prediction) {
+      this.approach = closestApproach(
+        this.prediction,
+        (t) => {
+          const o = bodyState(c.body, t);
+          return { x: o.r[0], y: o.r[1], z: o.r[2], vx: o.v[0], vy: o.v[1], vz: o.v[2] };
+        },
+        this.state.t,
+      );
+      return;
+    }
     if (this.target === null || !this.prediction) {
       this.approach = null;
       return;

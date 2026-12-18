@@ -158,8 +158,12 @@ export function FlightPlanPanel({ game, ui, onNav }: { game: Game; ui: UiState; 
         <div className="autopilot" data-testid="autopilot">
           <div>
             <span className="badge ap">AUTOPILOT</span> {MODE_LABEL[ship.autopilot.mode]} to{" "}
-            <b>{world.habitats[ship.autopilot.target]!.name}</b>, arriving day{" "}
-            {day(ship.autopilot.arrival).toFixed(1)} (in{" "}
+            <b>
+              {ship.autopilot.contact
+                ? `${ship.autopilot.goal === "flyby" ? "pass" : ship.autopilot.goal === "shadow" ? "shadow" : "meet"} the ${ship.autopilot.contact.name}`
+                : world.habitats[ship.autopilot.target]!.name}
+            </b>
+            , arriving day {day(ship.autopilot.arrival).toFixed(1)} (in{" "}
             {formatDuration(Math.max(ship.autopilot.arrival - now, 0))}
             ), propellant {(ship.autopilot.expected.propellantUsed / 1000).toFixed(1)} t.{" "}
             <button
@@ -379,7 +383,14 @@ export function FlightPlanPanel({ game, ui, onNav }: { game: Game; ui: UiState; 
         {pred?.depletedAt != null && (
           <span className="warn">Propellant runs out on day {day(pred.depletedAt).toFixed(1)}</span>
         )}
-        {ship.target === null ? (
+        {ship.contact && ap ? (
+          <span data-testid="approach">
+            Closest approach to the <b>{ship.contact.name}</b>: <b>{fmtKm(ap.distance)}</b> in{" "}
+            {formatDuration(ap.t - now)}, relative speed {(ap.relativeSpeed / 1000).toFixed(2)} km/s
+          </span>
+        ) : ship.contact ? (
+          <span className="hint">Plan an intercept of the {ship.contact.name} in the nav computer (N).</span>
+        ) : ship.target === null ? (
           <span className="hint">
             Select a habitat and press “Set as target” (T) to see the closest approach.
           </span>
