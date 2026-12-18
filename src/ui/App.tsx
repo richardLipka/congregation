@@ -46,6 +46,7 @@ export function App({ game }: { game: Game }) {
       live: game.live,
       reach: game.reach,
       replay: game.replay,
+      known: game.contacts.ids(),
     }));
     m.start();
     setMap(m);

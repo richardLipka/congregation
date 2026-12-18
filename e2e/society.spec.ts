@@ -154,12 +154,21 @@ test("live world: realms on the map, a habitat's society and market, the chronic
   await page.waitForTimeout(2000);
   const drawn = await page.evaluate(() => (window as unknown as Hook).__congregationMap.traffic.visible);
   expect(drawn).toBeGreaterThan(50);
+  // Only the merchants the captain knows of (and railgun food) are drawn.
+  const unknownDrawn = await page.evaluate(() => {
+    const w = window as unknown as Hook & { __congregationMap: { traffic: { drawn: { ship?: number }[] } } };
+    const known = (w.__congregation as unknown as { contacts: { ids(): Set<number> } }).contacts.ids();
+    return w.__congregationMap.traffic.drawn.filter((v) => v.ship !== undefined && !known.has(v.ship)).length;
+  });
+  expect(unknownDrawn).toBe(0);
   await page.screenshot({ path: "test-results/political-map.png" });
 
   // A merchant ship's panel.
   await page.evaluate(() => {
     const g = (window as unknown as Hook).__congregation;
-    const ship = g.live!.state!.ships.find((s) => s.at < 0)!;
+    // A ship the captain knows by name (unnamed sails show only what the instruments give).
+    const c = (g as unknown as { contacts: { of(id: number): { named: boolean } | undefined } }).contacts;
+    const ship = g.live!.state!.ships.find((s) => s.at < 0 && c.of(s.id)?.named !== false)!;
     g.store.set({ selected: null, selectedShip: ship.id });
   });
   await expect(page.getByTestId("ship-panel")).toContainText("Merchant sunjammer");

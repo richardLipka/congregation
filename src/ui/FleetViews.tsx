@@ -78,6 +78,34 @@ export function ShipInfoPanel({
   );
   const standing = pol && st.captain >= 0 ? standingIn(st, pol.id) : null;
   const days = (d: number) => `${Math.max(0, Math.round(d))} days`;
+  // A sail on the instruments, not yet named: only what the instruments give.
+  const contact = game.contacts.of(ship.id);
+  if (contact && !contact.named)
+    return (
+      <div className="habitatpanel panel" data-testid="ship-panel">
+        <div className="title">
+          <span className="dot big" style={{ background: TRAFFIC_COLOR.trade, borderRadius: 2 }} />
+          <div>
+            <h2 data-testid="ship-name">Unknown sunjammer</h2>
+            <div className="subtitle">unidentified · ~{Math.round(contact.sailSeen / 1e6)} km² of sail</div>
+          </div>
+        </div>
+        <div className="actions">
+          <button onClick={() => game.store.set({ selectedShip: null })}>✕</button>
+        </div>
+        <section>
+          <dl>
+            <dt>Course</dt>
+            <dd>
+              {place(contact.from)} → {place(contact.to)}
+            </dd>
+            <dt>Makes port</dt>
+            <dd>in {days((contact.arrive - game.clock.t) / 86400)}</dd>
+          </dl>
+          <p className="hint">Pass close to see her hull, or ask in port.</p>
+        </section>
+      </div>
+    );
   return (
     <div className="habitatpanel panel" data-testid="ship-panel">
       <div className="title">

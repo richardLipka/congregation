@@ -18,6 +18,8 @@ export type SocietySource = () => {
   reach?: Reach | null;
   /** Recorded history being replayed (shown while ui.replayOpen). */
   replay?: HistoryReplay | null;
+  /** Merchants the captain knows of: the only ones the traffic shows. */
+  known?: ReadonlySet<number> | null;
 };
 import { mapColoring, replayMapColoring } from "./societyColors";
 import type { Reach } from "../sim/nav/reach";
@@ -292,7 +294,10 @@ export class NavMap {
       (l.material as THREE.LineBasicMaterial).opacity = 0.35 * THREE.MathUtils.clamp(fade * 1.5, 0, 1);
     });
 
-    if (this.traffic) this.traffic.selectedShip = ui.selectedShip ?? this.ship?.contact?.id ?? null;
+    if (this.traffic) {
+      this.traffic.selectedShip = ui.selectedShip ?? this.ship?.contact?.id ?? null;
+      this.traffic.known = src?.known ?? null;
+    }
     this.traffic?.update(state, this.target, this.clock.t, this.renderer.getPixelRatio(), ui.showTraffic);
     this.replayLayer.update(rp, this.target, this.renderer.getPixelRatio(), ui.showTraffic);
     this.updateFocusLine(ui);

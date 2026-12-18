@@ -156,6 +156,9 @@ export class TrafficLayer {
     return best;
   }
 
+  /** Merchants the captain knows of; others are not drawn (null: all). */
+  known: ReadonlySet<number> | null = null;
+
   update(
     state: LiveSnapshot | null,
     origin: Float64Array,
@@ -172,6 +175,7 @@ export class TrafficLayer {
       for (const v of this.voyages) {
         if (n >= MAX_SHIPS) break;
         if (t < v.depart || t >= v.arrive) continue;
+        if (v.kind === "trade" && this.known && !this.known.has(v.ship!)) continue;
         const p = this.positionOf(v, t);
         this.pos[n * 3] = p[0] - origin[0]!;
         this.pos[n * 3 + 1] = p[1] - origin[1]!;

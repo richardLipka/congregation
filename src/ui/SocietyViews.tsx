@@ -292,7 +292,7 @@ export function MapModeSection({ game, ui }: { game: Game; ui: UiState }) {
           {(["trade", "rail"] as const).map((k) => (
             <span key={k}>
               <i style={{ background: TRAFFIC_COLOR[k] }} />
-              {k === "trade" ? "merchants" : "railgun food"}
+              {k === "trade" ? "known merchants" : "railgun food"}
             </span>
           ))}
         </div>

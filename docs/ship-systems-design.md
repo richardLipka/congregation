@@ -367,6 +367,8 @@ ship counts today) gain templates of these, so the ships the player meets are bu
    it). Seen only on the instruments a ship is an unknown sail of a rough size; the harbour gives its
    name, and a pass within 50,000 km shows the hull. That close look is where the identification
    minigame (shape and size from the sensor picture) will come, with the sensor plot of step 5.
+   The map's traffic shows only the merchants the captain knows of, and an unnamed sail's panel only
+   what the instruments give.
 4. **Cargo in holds:** trading with the live markets (the reputation's trade deed is already wired).
 5. **Local combat scene:** sensor plot, uncertainty ellipses, railguns with pulse stores and heat, AI
    ships from the same parts.

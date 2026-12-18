@@ -104,6 +104,23 @@ export class Contacts {
   version = 0;
   private lastT = -Infinity;
 
+  private idsAt = -1;
+  private idSet = new Set<number>();
+  /** Merchants the captain knows of (the map draws only these). */
+  ids(): ReadonlySet<number> {
+    if (this.idsAt !== this.version) {
+      this.idSet = new Set([...this.map.values()].map((c) => c.id));
+      this.idsAt = this.version;
+    }
+    return this.idSet;
+  }
+
+  /** The contact of a merchant, if the captain knows of it. */
+  of(id: number): Contact | undefined {
+    for (const c of this.map.values()) if (c.id === id) return c;
+    return undefined;
+  }
+
   /** Contacts, nearest first. */
   list(): Contact[] {
     return [...this.map.values()].sort((a, b) => a.distance - b.distance);
