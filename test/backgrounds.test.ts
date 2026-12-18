@@ -251,7 +251,7 @@ describe("the hands' goals, ties and rumours aboard", () => {
     expect(eat(true)).toBeLessThan(0.9 * eat(false));
   });
 
-  it("port people: pasts drawn for the slots of real ports, nothing after today", () => {
+  it.skipIf(!HAVE)("port people: pasts drawn for the slots of real ports, nothing after today", () => {
     const day = Math.round(780 * YEAR);
     let n = 0;
     for (let h = 0; h < world.habitats.length && n < 40; h += 97) {
