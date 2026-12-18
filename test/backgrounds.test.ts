@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { beforeAll, describe, expect, it } from "vitest";
 import { unpackArrays } from "../src/hist/record";
@@ -23,7 +23,15 @@ let rp: HistoryReplay;
 let world: ReturnType<typeof generateWorld>;
 let past: PastWorld;
 
+/**
+ * The recorded history of the default world is not kept in git: CI makes it in its history job and
+ * runs these tests in the e2e job (REQUIRE_HISTORY=1); without it they are skipped.
+ */
+const HAVE = existsSync(`${DIR}/index.json`);
+if (process.env.REQUIRE_HISTORY && !HAVE) throw new Error(`no recorded history at ${DIR}`);
+
 beforeAll(() => {
+  if (!HAVE) return;
   const index = JSON.parse(readFileSync(`${DIR}/index.json`, "utf8")) as HistoryIndex;
   const bin = gunzipSync(readFileSync(`${DIR}/history.bin.gz`));
   const arrays = unpackArrays(
@@ -65,7 +73,7 @@ const bgOf = (h: Hand, day: number): Background =>
     13,
   );
 
-describe("crew backgrounds from the history", () => {
+describe.skipIf(!HAVE)("crew backgrounds from the history", () => {
   it("are fixed for a hand, and never reach past the day they are met", () => {
     const day = Math.round(650 * YEAR);
     const hs = offers(day, 120);

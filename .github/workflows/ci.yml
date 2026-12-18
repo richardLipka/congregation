@@ -56,6 +56,10 @@ jobs:
           path: public/history
           key: history-w13-10000-${{ hashFiles('src/hist/**', '!src/hist/replay.ts', '!src/hist/live*.ts', 'src/sim/**', 'tools/history.mjs', 'package-lock.json') }}
           fail-on-cache-miss: true
+      # Unit tests that read the recorded history (skipped in the check job, which has none).
+      - run: npx vitest run test/backgrounds.test.ts
+        env:
+          REQUIRE_HISTORY: "1"
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
