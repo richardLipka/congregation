@@ -1,12 +1,11 @@
 import * as THREE from "three";
 import { SUN_GM } from "../sim/constants";
 import type { Ephemeris } from "../sim/ephemeris";
-import { solveLambert } from "../sim/nav/lambert";
 import { propagateKepler } from "../sim/ship/universal";
 import type { Vec3 } from "../sim/ship/vec";
-import { DAY } from "../sim/constants";
 import { tOfDay } from "../hist/calendar";
 import type { LiveSnapshot } from "../hist/liveState";
+import { railArc, voyageArc, type RailArc } from "./railPath";
 
 /** A voyage drawn on the map (game times in s). */
 export interface Voyage {
@@ -19,8 +18,10 @@ export interface Voyage {
   ship?: number;
 }
 
-/** Railgun containers take about this long to reach a neighbour. */
-const RAIL_DAYS = 20;
+/** Shipments the engine keeps (days): a container may be a year on its way. */
+const RAIL_KEPT = 365;
+/** Time spent each frame finding containers' paths (ms). */
+const RAIL_BUDGET = 3;
 
 export const TRAFFIC_COLOR: Record<Voyage["kind"], string> = {
   trade: "#9fb3c8",
@@ -29,7 +30,7 @@ export const TRAFFIC_COLOR: Record<Voyage["kind"], string> = {
   rail: "#f0b43c",
 };
 
-const MAX_SHIPS = 2000;
+const MAX_SHIPS = 4000;
 /** Trail length as a fraction of the voyage. */
 const TRAIL = 0.03;
 
@@ -40,8 +41,9 @@ interface Arc {
 }
 
 /**
- * Live traffic of the engine's world: merchant sunjammers and railgun food containers, drawn on the
- * ballistic transfer arc of each voyage (the mean path of a sail-driven ship). Colony ships, convoys
+ * Live traffic of the engine's world: merchant sunjammers, drawn on the ballistic transfer arc of each
+ * voyage (the mean path of a sail-driven ship), and railgun food containers, drawn on the path of least
+ * launch speed (railPath.ts; found a few a frame). Colony ships, convoys
  * and war fleets are drawn by the ReplayLayer from the live history.
  */
 export class TrafficLayer {
@@ -172,17 +174,20 @@ export class TrafficLayer {
     this.drawn.length = 0;
     if (show && state) {
       if (state !== this.from) this.rebuild(state);
+      this.solveRail(t);
       for (const v of this.voyages) {
         if (n >= MAX_SHIPS) break;
         if (t < v.depart || t >= v.arrive) continue;
         if (v.kind === "trade" && this.known && !this.known.has(v.ship!)) continue;
         const p = this.positionOf(v, t);
+        if (!(Number.isFinite(p[0]) && Number.isFinite(p[1]) && Number.isFinite(p[2]))) continue;
         this.pos[n * 3] = p[0] - origin[0]!;
         this.pos[n * 3 + 1] = p[1] - origin[1]!;
         this.pos[n * 3 + 2] = p[2] - origin[2]!;
         const c = this.colors[v.kind];
         this.color.set([c.r, c.g, c.b], n * 3);
-        const q = this.positionOf(v, Math.max(v.depart, t - TRAIL * (v.arrive - v.depart)));
+        let q = this.positionOf(v, Math.max(v.depart, t - TRAIL * (v.arrive - v.depart)));
+        if (!(Number.isFinite(q[0]) && Number.isFinite(q[1]) && Number.isFinite(q[2]))) q = p;
         this.trailPos.set([p[0] - origin[0]!, p[1] - origin[1]!, p[2] - origin[2]!], n * 6);
         this.trailPos.set([q[0] - origin[0]!, q[1] - origin[1]!, q[2] - origin[2]!], n * 6 + 3);
         this.trailColor.set([c.r, c.g, c.b, c.r * 0.15, c.g * 0.15, c.b * 0.15], n * 6);
@@ -222,17 +227,42 @@ export class TrafficLayer {
           kind: "trade",
           ship: s.id,
         });
+    // Railgun shipments of the last year, newest first: each with its path once found.
+    this.pending.length = 0;
     const r = state.rail;
-    for (let k = 0; k < r.length; k += 4)
-      if (r[k]! >= state.day - RAIL_DAYS) {
-        const depart = tOfDay(r[k]!);
-        out.push({ from: r[k + 1]!, to: r[k + 2]!, depart, arrive: depart + RAIL_DAYS * DAY, kind: "rail" });
-      }
+    for (let k = r.length - 4; k >= 0; k -= 4) {
+      if (r[k]! < state.day - RAIL_KEPT) break;
+      const v: Voyage = { from: r[k + 1]!, to: r[k + 2]!, depart: tOfDay(r[k]!), arrive: NaN, kind: "rail" };
+      const key = railKey(v);
+      const arc = this.rail.get(key);
+      if (arc === undefined) this.pending.push(v);
+      else if (arc) out.push({ ...v, arrive: arc.arrive });
+    }
     this.voyages = out;
     if (this.arcs.size > 20000) this.arcs.clear();
+    if (this.rail.size > 60000) this.rail.clear();
+  }
+
+  /** Railgun paths found so far (null: beyond the railgun's reach, not drawn). */
+  private readonly rail = new Map<string, RailArc | null>();
+  private readonly pending: Voyage[] = [];
+
+  /** Finds the paths of waiting shipments for a few milliseconds; those still on their way are drawn. */
+  private solveRail(t: number): void {
+    const stop = performance.now() + RAIL_BUDGET;
+    while (this.pending.length && performance.now() < stop) {
+      const v = this.pending.shift()!;
+      const arc = railArc(this.eph, v.from, v.to, v.depart);
+      this.rail.set(railKey(v), arc);
+      if (arc && arc.arrive > t) this.voyages.push({ ...v, arrive: arc.arrive });
+    }
   }
 
   private positionOf(v: Voyage, t: number): Vec3 {
+    if (v.kind === "rail") {
+      const a = this.rail.get(railKey(v));
+      if (a) return propagateKepler(a.r0, a.v0, t - v.depart, SUN_GM).r;
+    }
     const key = `${v.kind}:${v.from}:${v.to}:${v.depart}`;
     let arc = this.arcs.get(key);
     if (!arc) {
@@ -240,8 +270,7 @@ export class TrafficLayer {
       const b = this.eph.stateAt(v.to, v.arrive);
       const r0: Vec3 = [a.x, a.y, a.z];
       const r1: Vec3 = [b.x, b.y, b.z];
-      const sol = solveLambert(r0, r1, v.arrive - v.depart, SUN_GM, [0, 0, 1]);
-      arc = { r0, v0: sol ? sol.v1 : null, r1 };
+      arc = { r0, v0: voyageArc(this.eph, v.from, v.to, v.depart, v.arrive), r1 };
       this.arcs.set(key, arc);
     }
     if (arc.v0) return propagateKepler(arc.r0, arc.v0, t - v.depart, SUN_GM).r;
@@ -259,4 +288,8 @@ export class TrafficLayer {
       (o.material as THREE.Material).dispose();
     }
   }
+}
+
+function railKey(v: Voyage): string {
+  return `${v.from}:${v.to}:${v.depart}`;
 }

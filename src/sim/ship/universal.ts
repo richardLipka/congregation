@@ -1,4 +1,5 @@
 import type { Vec3 } from "./vec";
+import { solveKepler } from "../kepler";
 
 /** Stumpff functions C(z), S(z) with series expansions near z = 0. */
 function stumpffC(z: number): number {
@@ -30,14 +31,27 @@ export function propagateKepler(r0: Vec3, v0: Vec3, dt: number, mu: number): { r
   const alpha = 2 / r0n - v0sq / mu; // 1/a
   const sqrtMu = Math.sqrt(mu);
 
-  // For elliptic orbits drop whole periods first: same result, better Newton convergence.
+  let chi: number;
   if (alpha > 0) {
+    // Elliptic: drop whole periods (to within half a period either way), then solve Kepler's equation
+    // for the eccentric anomaly; the universal variable is its change over √a. (Newton on the
+    // universal variable itself can leave the first branch near a full period or near apoapsis of an
+    // eccentric orbit, and return a point far off the orbit.)
     const period = 2 * Math.PI * Math.sqrt(1 / (alpha * alpha * alpha * mu));
     dt = dt % period;
-  }
-
-  let chi = alpha > 0 ? sqrtMu * alpha * dt : (sqrtMu * dt) / r0n;
-  for (let k = 0; k < 60; k++) {
+    if (dt > period / 2) dt -= period;
+    else if (dt < -period / 2) dt += period;
+    const eCos = 1 - r0n * alpha;
+    const eSin = (r0n * vr0) / Math.sqrt(mu / alpha);
+    const e = Math.hypot(eCos, eSin);
+    const E0 = Math.atan2(eSin, eCos);
+    const dM = Math.sqrt(mu * alpha ** 3) * dt;
+    const E1 = solveKepler(E0 - eSin + dM, e);
+    let dE = E1 - E0;
+    dE += 2 * Math.PI * Math.round((dM - dE) / (2 * Math.PI));
+    chi = dE / Math.sqrt(alpha);
+  } else chi = (sqrtMu * dt) / r0n;
+  for (let k = 0; alpha <= 0 && k < 60; k++) {
     const z = alpha * chi * chi;
     const C = stumpffC(z);
     const S = stumpffS(z);
